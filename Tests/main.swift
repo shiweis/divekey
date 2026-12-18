@@ -736,6 +736,11 @@ test("auto reclaim rate limits contention within a rolling ten minutes") {
     expect(b.take(at: 603))
     for n in 1...100 { expect(b.take(at: 603 + Double(60 * n))) }
 }
+test("single squeeze is the default gesture and a saved choice wins") {
+    expect(StemMode.standard == .toggle && StemMode.allCases.first == .standard)
+    expect(StemMode.saved(nil) == .toggle && StemMode.saved("") == .toggle && StemMode.saved("double") == .toggle)
+    expect(StemMode.saved("separate") == .separate && StemMode.saved("toggle") == .toggle)
+}
 test("dedicated media Stop is stop-only in either mode") {
     for mode in StemMode.allCases {
         var router = StemRouter()

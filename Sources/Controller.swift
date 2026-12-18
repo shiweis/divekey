@@ -51,7 +51,7 @@ final class Controller {
     var externalVoice: Bool { !hasSession && idleStatus == .external }
     private(set) var armIssue: String?
     var motion = false
-    private(set) var stemMode: StemMode = .separate
+    private(set) var stemMode: StemMode = .standard
     private var stemRouter = StemRouter()
     private var pendingReturn: AirPodsReturn?
     var waitingForAirPods: Bool { pendingReturn != nil }

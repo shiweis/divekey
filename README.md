@@ -1,6 +1,6 @@
 # DiveKey
 
-Control Skydive on your Mac from your AirPods. Squeeze twice to start talking. Squeeze once to stop listening while Skydive keeps working. No keyboard needed.
+Control Skydive on your Mac from your AirPods. Squeeze once to start talking. Squeeze again to stop listening while Skydive keeps working. No keyboard needed.
 
 [Skydive](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac) is the part of ChatGPT for Mac that carries out tasks in your apps by voice or typing. DiveKey is a free, open-source menu bar app that puts its voice controls on your AirPods. It is an independent project with no affiliation to OpenAI or Apple.
 
@@ -11,7 +11,7 @@ Control Skydive on your Mac from your AirPods. Squeeze twice to start talking. S
 - **Starts and stops Skydive voice** from an AirPods squeeze, a keyboard shortcut or the menu bar window. A regular start opens Skydive if needed.
 - **Leaves the task running.** Stopping voice turns listening off. Skydive finishes what you asked.
 - **Saves usage.** Skydive counts listening time toward your allowance, even when you are silent. Turning the mic off when you finish talking stops that.
-- **Offers two gestures.** Double squeeze to start and single to stop, or a single squeeze to toggle.
+- **Offers two gestures.** A single squeeze to start and stop, the default, or a double squeeze to start and a single squeeze to stop.
 - **Takes media controls back.** When a music app claims the AirPods controls, DiveKey asks for them again.
 - **Lowers other audio while you talk.** Music gets quieter during voice and fades back afterwards.
 - **Tells you what happened.** A rising chime means Skydive is ready to listen. A falling chime means voice stopped.
@@ -30,7 +30,7 @@ Control Skydive on your Mac from your AirPods. Squeeze twice to start talking. S
 1. [Build](#build-and-test) and open DiveKey. Click the **D** in the menu bar to open its window.
 2. Click **Enable Accessibility…** and turn on DiveKey in **System Settings → Privacy & Security**. If DiveKey still says Accessibility needed after a rebuild, [remove the old entry](docs/GUIDE.md#stale-accessibility).
 3. Open Skydive, choose your AirPods as the Mac's sound output and turn on **AirPods controls**.
-4. Double-squeeze either AirPod and wait for the rising chime before you speak. Squeeze once to stop.
+4. Squeeze either AirPod once and wait for the rising chime before you speak. Squeeze once more to stop.
 
 **Start Voice** and the keyboard shortcuts work too, with or without AirPods. To try the gestures without touching Skydive, turn on **Dry run** in **Diagnostics → Advanced**.
 
@@ -41,7 +41,7 @@ The [guide](docs/GUIDE.md) covers [permissions](docs/GUIDE.md#permissions), AirP
 ## Good to know
 
 - While voice is on, Skydive can hear you, see your screen and take actions. Check that voice stopped when it matters. If in doubt, choose **Session → Stop Voice** in Skydive.
-- While AirPods controls are on with the default gesture, any Next media command can start voice, including one from a keyboard media key.
+- A single-squeeze start needs a matching Bluetooth command, so taking out an earbud won’t start voice. Another Bluetooth remote could, and a missed system log entry can drop a real squeeze. If that happens often, choose double squeeze in **Controls → Gesture**. With double squeeze, any Next media command can start voice while AirPods controls are on, including one from a keyboard media key.
 - When AirPods connect while AirPods controls are off, DiveKey asks whether to turn them on, under its status beside Skydive’s panel or the menu bar icon, or in the top right corner when neither is shown. It never turns them on without asking. **Don’t ask again** stops the question, and **Settings** brings it back. See [When AirPods connect](docs/GUIDE.md#when-airpods-connect).
 - AirPods controls pause when the Mac or its display sleeps, when the screen locks and when DiveKey quits. They come back by themselves once the Mac is in use again, AirPods are its sound output and Skydive is open with voice off. The Advanced controls without auto-reclaim and a dry run stay off until you turn them on again.
 - DiveKey depends on Skydive's menu names and on macOS behavior that Apple does not document. An update to either can break a feature. Optional features switch themselves off when their signal disappears.

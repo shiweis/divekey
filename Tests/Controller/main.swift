@@ -1646,6 +1646,7 @@ do {
     c.setup()
     c.setTest(false)
     expect(c.bluetoothStop && !c.keepHandsFree) // The mute stop is on by default.
+    expect(c.stemMode == .toggle) // So is the single squeeze.
     c.bluetoothStop = false
     c.restoreHandsFree()
     expect(c.bluetoothStop && c.keepHandsFree && c.rearmPending && saved == [true])
@@ -1660,7 +1661,7 @@ do {
     DispatchQueue.advance(0)
     expect(c.handsFree && !c.hasSession && Sky.presses.isEmpty && saved == [true])
     DispatchQueue.advance(1.1)
-    c.stems.deliver(.next)
+    c.stems.squeezePress()
     DispatchQueue.advance(0.3)
     expect(c.phase == .live && Sky.presses == [true])
     BluetoothMute.press?()
@@ -1822,6 +1823,7 @@ do {
         return 0
     }, microphone: TestMicrophone())
     c.setup()
+    c.setStemMode(.separate)
     c.toggleExclusive()
     c.stems.airPodsInputSelected = true
     DispatchQueue.advance(1.1)
@@ -2227,7 +2229,7 @@ for soundEnabled in [false, true] {
     c.toggleExclusive()
     if soundEnabled { c.sound = { _ in 0.395 } }
     DispatchQueue.advance(1.1)
-    c.stems.deliver(.next)
+    c.stems.squeezePress()
     DispatchQueue.advance(0.6)
     expect(c.phase == .live && levels == [0.25])
     c.stems.deliver(.pause)
