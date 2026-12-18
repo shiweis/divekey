@@ -172,6 +172,20 @@ test("only Skydive's own executable path confirms a process") {
     expect(!Sky.isSkydiveProcess(pid_t(Int32.max)))
 }
 
+test("Core Audio clients split into Skydive's own input and the screen-capture mic") {
+    let none = Sky.clientInput([])
+    expect(none == Sky.ClientInput(family: 0, familyInput: false, captureInput: false))
+    let capturing = Sky.clientInput([("com.openai.sky.dive", false), ("com.apple.replayd", true),
+                                     ("com.openai.sky.diver", true), ("com.example.recorder", true)])
+    expect(capturing == Sky.ClientInput(family: 1, familyInput: false, captureInput: true))
+    let own = Sky.clientInput([("com.openai.sky.dive.helper", true), ("com.apple.replayd", false)])
+    expect(own == Sky.ClientInput(family: 1, familyInput: true, captureInput: false))
+    let unread = Sky.clientInput([("com.openai.sky.dive", nil), ("com.apple.replayd", nil)])
+    expect(unread == Sky.ClientInput(family: 1, familyInput: nil, captureInput: nil))
+    let either = Sky.clientInput([("com.apple.replayd", nil), ("com.apple.replayd", true)])
+    expect(either.captureInput == true && either.family == 0)
+}
+
 test("a closed reading has no voice, no quiet state and a plain summary") {
     let closed = Sky.Snapshot(reading: Reading(note: "Skydive is closed."))
     expect(!closed.reading.open && !closed.reading.quiet && !closed.reading.hasVoiceActivity)

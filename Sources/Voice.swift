@@ -40,6 +40,10 @@ struct Reading {
     var start = false
     var stop = false
     var input: Bool? = nil
+    // Skydive can record through macOS screen capture. Core Audio then
+    // credits the microphone to the capture service, which may be recording
+    // for another app. Only Voice.attributed decides when it counts.
+    var captureInput: Bool? = nil
     var note = ""
     var indicator = ""
     // Session → Stop Skydive is distinct from Stop Voice. A missing menu
@@ -96,6 +100,9 @@ struct Voice {
     private var deadline = 0.0
     private var reminderAt: Double?
     private var quietSince: Double?
+    // Whether the screen-capture microphone was off in this attempt's first
+    // reading. Only then can it belong to the voice this attempt turned on.
+    private var captureIdleAtStart: Bool?
     var monitoring: Bool { phase != .idle && phase != .uncertain }
     // A deadline must never retry a Stop whose outcome is unknown.
     var acceptsAutomaticStop: Bool { phase == .opening || phase == .starting || phase == .live }
@@ -139,7 +146,19 @@ struct Voice {
         default: break
         }
     }
-    mutating func step(_ s: Reading, _ t: Double) -> Effect {
+    /// Counts the screen-capture microphone as Skydive's input when it was off
+    /// as this attempt began. It then also has to stop before a stop is
+    /// confirmed. A capture that was already running never counts, so
+    /// another app's recording can't confirm voice or block a start.
+    func attributed(_ s: Reading) -> Reading {
+        guard captureIdleAtStart == true, s.open, s.captureInput == true, s.input != true else { return s }
+        var counted = s
+        counted.input = true
+        return counted
+    }
+    mutating func step(_ reading: Reading, _ t: Double) -> Effect {
+        if captureIdleAtStart == nil && monitoring { captureIdleAtStart = reading.captureInput == false }
+        let s = attributed(reading)
         switch phase {
         case .idle, .uncertain: return .wait
         case .opening:
