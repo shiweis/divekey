@@ -1,6 +1,6 @@
 # DiveKey guide
 
-Setup, every control and the limits of each feature. For a short overview and build steps, see the [README](../README.md). What our hardware tests showed is in the [findings log](FINDINGS.md). Live use requires an Apple silicon Mac, macOS 26 or later and an English Skydive Session menu. The AirPods integration is experimental and has been tested only on AirPods Pro 2. See [Tested devices](#tested-devices).
+Setup, every control and the limits of each feature. For a short overview and build steps, see the [README](../README.md). What our hardware tests showed is in the [findings log](FINDINGS.md). Live use requires an Apple silicon Mac, macOS 26 or later and an English Skydive Session menu. The AirPods integration is experimental. It works with AirPods and other Bluetooth headphones and has been tested only on AirPods Pro 2. See [Tested devices](#tested-devices).
 
 ## Start here
 
@@ -70,6 +70,8 @@ AirPods controls read the live system log, and macOS lets only administrators re
 
 ## AirPods controls
 
+AirPods controls work with any Bluetooth headphones. With other headphones, read “your headphones” wherever this section says AirPods, and press the play/pause button wherever it says squeeze. See [Tested devices](#tested-devices).
+
 In the menu bar, look for the **D with three sound bars**. An outline means AirPods controls are off. A filled D means they're on. During confirmed live voice the icon changes to a red microphone. An amber warning triangle signals uncertain status. A red triangle means to check Skydive for an unconfirmed stop or voice outside DiveKey. A closed Skydive is not a warning. The window shows **Skydive closed**, and Start Voice opens it. AirPods controls need Skydive open before you turn them on.
 
 <a id="status-beside-skydive"></a>**If the menu bar icon is hidden**, for example behind the notch on a 13-inch MacBook Air, look beside Skydive’s floating panel. A small round **D** sits next to it and shows the same status in color: green and filled when AirPods controls are on, yellow outline while they're paused or waiting for your AirPods, gray outline when they're off, blue while voice starts or during a dry run, a red microphone during live voice and an amber or red triangle when something needs a look. Point at it for the full status. Click it to open DiveKey. It follows the panel and hides when Skydive or its panel is closed. Turn it off in **Settings → Show status beside Skydive’s panel**. You can also hold **⌘** and drag the menu bar **D** to the right, next to Control Center, where icons are hidden last.
@@ -83,7 +85,7 @@ Choose **Controls → Gesture** while AirPods controls are off. Both gestures ta
 
 While AirPods controls are on, a mute press on the AirPods also stops voice. See [Mute press](#mute-press) for what it needs.
 
-<a id="when-airpods-connect"></a>**When AirPods connect.** If AirPods become the Mac’s sound output while AirPods controls are off, DiveKey asks: **AirPods connected. Turn on AirPods controls?** The prompt appears under the [status badge beside Skydive’s panel](#status-beside-skydive) while it's shown, otherwise under the **D** in the menu bar. When neither is shown, for example when macOS hides the menu bar **D** behind the camera notch and the badge is off, it appears in the top right corner of the screen instead, where notifications show. It never turns them on without asking, because a squeeze meant for your music would then start voice. The prompt doesn’t take focus from the app you’re using.
+<a id="when-airpods-connect"></a>**When AirPods connect.** If AirPods become the Mac’s sound output while AirPods controls are off, DiveKey asks: **AirPods connected. Turn on AirPods controls?** Other Bluetooth headphones get **Headphones connected** instead. The prompt appears under the [status badge beside Skydive’s panel](#status-beside-skydive) while it's shown, otherwise under the **D** in the menu bar. When neither is shown, for example when macOS hides the menu bar **D** behind the camera notch and the badge is off, it appears in the top right corner of the screen instead, where notifications show. It never turns them on without asking, because a squeeze meant for your music would then start voice. The prompt doesn’t take focus from the app you’re using.
 
 - **Turn on** turns on the **AirPods controls** switch. They come on once AirPods have been the output for a second, Skydive is open and an inspection finds voice off, the same checks as [after sleep](#sleep-lock-and-restarts). DiveKey never opens Skydive for this. If Skydive is closed or Accessibility is missing, the DiveKey window opens and names what the controls wait for.
 - **Not now** closes the prompt. DiveKey asks again the next time AirPods connect.
@@ -166,13 +168,13 @@ Single squeeze is the default. A Pause or Play/Pause without a matching Bluetoot
 
 ## Tested devices
 
-DiveKey works with AirPods. It listens for the standard play/pause and next-track commands that AirPods send to the Mac, so other models should work too. Only one pair has been tested so far.
+DiveKey works with AirPods and other Bluetooth headphones with a play/pause button. It listens for the standard play/pause and next-track commands that headphones send to the Mac, so other models should work too. Only one pair has been tested so far.
 
 | Headphones | Status |
 | --- | --- |
 | AirPods Pro 2, firmware 9B47 | Tested on one Mac with macOS 27.2.1: both gestures, taking out an earbud, the mute press, taking the controls back from a music app, lowering other audio and the start chime. See the [findings log](FINDINGS.md). Double nod hasn’t been tested. |
 | Other AirPods, including AirPods Max | Expected to work, not confirmed yet |
-| Other Bluetooth headphones, including Beats | Not supported yet for AirPods controls. **Start Voice** and the keyboard shortcuts work with any headphones. |
+| Other Bluetooth headphones, including Beats | Expected to work with a play/pause button, not confirmed yet |
 
 **On other AirPods**, use the press that [Apple lists for your model](https://support.apple.com/guide/airpods/devb2c431317/web):
 
@@ -180,9 +182,9 @@ DiveKey works with AirPods. It listens for the standard play/pause and next-trac
 - **AirPods Max:** press the Digital Crown once or twice.
 - **AirPods (1st and 2nd generation):** there’s no press. A double-tap does what you chose for that earbud in the AirPods settings. Set it to Play/Pause to start and stop voice with the single squeeze gesture. For double squeeze, set one earbud to Next Track to start and the other to Play/Pause to stop.
 
-A single-squeeze start also needs the press to show up in the Mac’s Bluetooth log, which is how DiveKey tells a press from taking out an earbud. That log entry could look different on other models. If DiveKey ignores your press and **Event log…** shows “No matching Bluetooth squeeze”, switch to double squeeze and report it. The [mute press](#mute-press) needs AirPods whose call controls can mute. **Double nod to stop** needs AirPods that report head movement to the Mac.
+**On other Bluetooth headphones**, choose them as the Mac’s sound output and turn on **AirPods controls**. The app uses that name whatever headphones you use. Wherever this guide says squeeze, press the play/pause button instead: once for the single squeeze gesture. The double squeeze gesture needs a press that sends Next track, often a double press. DiveKey accepts any Bluetooth audio output, including speakers, but not wired, USB or AirPlay devices. When other headphones connect, the prompt says **Headphones connected**.
 
-**Other Bluetooth headphones.** Many have a play/pause button that sends the same command. DiveKey still turns on AirPods controls only when the Mac’s sound output is a Bluetooth device whose name or model contains “AirPods”, because the other checks were built and tested around AirPods. Supporting other headphones needs a code change and people to test it.
+A single-squeeze start also needs the press to show up in the Mac’s Bluetooth log, which is how DiveKey tells a press from taking out an earbud. That log entry could look different on other models. If DiveKey ignores your press and **Event log…** shows “No matching Bluetooth squeeze”, switch to double squeeze and report it. If your headphones send Play rather than Pause or Play/Pause, the single squeeze gesture can’t start voice, because Play alone never starts it. The [mute press](#mute-press) needs AirPods whose call controls can mute. **Double nod to stop** needs headphones that report head movement to the Mac, such as AirPods Pro.
 
 **Report a device.** If you try DiveKey with headphones that aren’t listed as tested, [open a device report](https://github.com/shiweis/divekey/issues/new?template=device.yml), whether they worked or not. Start with a dry run, so Skydive and the microphone stay off.
 

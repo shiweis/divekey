@@ -319,7 +319,7 @@ final class Dashboard: NSView {
             } else if busy {
                 hint = "Turns back on when this session ends."
             } else if !airPodsSelected {
-                hint = "Turns back on when AirPods are the Mac’s sound output. Buttons and shortcuts still work."
+                hint = "Turns back on when AirPods or other headphones are the Mac’s sound output. Buttons and shortcuts still work."
             } else if closed {
                 hint = "Turns back on when Skydive is open with voice off. DiveKey won’t open it."
             } else if c.idleStatus == .closed {
@@ -349,7 +349,7 @@ final class Dashboard: NSView {
         } else if !trusted && !dryRun {
             hint = "Click Enable Accessibility and turn on DiveKey in Privacy & Security. If it’s on there already, remove it with − and click again."
         } else if !airPodsSelected {
-            hint = "Choose your AirPods as the Mac’s sound output. The buttons and keyboard shortcuts work without them."
+            hint = "Choose your AirPods or other Bluetooth headphones as the Mac’s sound output. The buttons and keyboard shortcuts work without them."
         } else if closed {
             hint = "Open Skydive first, then turn on AirPods controls."
         } else if dryRun {
