@@ -2,7 +2,7 @@
 
 ## Install a published build
 
-These instructions apply once the project publishes a release. For now, you can [build from source](../README.md#build-and-test). The app targets **Apple silicon and macOS 26 or later**. Live controls require Skydive with its English Session menu.
+Download the latest release from [GitHub](https://github.com/shiweis/divekey/releases/latest), or [build from source](../README.md#build-and-test). The app targets **Apple silicon and macOS 26 or later**. Live controls require Skydive with its English Session menu.
 
 Releases are **not notarized by Apple**. Each one is signed with the project's own certificate, so macOS blocks the first launch until you allow it once in System Settings. Later updates install from inside DiveKey and open normally.
 

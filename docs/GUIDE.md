@@ -1,6 +1,6 @@
 # DiveKey guide
 
-Setup, every control and the limits of each feature. For a short overview and build steps, see the [README](../README.md). What our hardware tests showed is in the [findings log](FINDINGS.md). Live use requires an Apple silicon Mac, macOS 26 or later and an English Skydive Session menu. The AirPods integration is experimental. It works with AirPods and other Bluetooth headphones and has been tested only on AirPods Pro 2. See [Tested devices](#tested-devices).
+Setup, every control and the limits of each feature. For a short overview, the download and build steps, see the [README](../README.md). What our hardware tests showed is in the [findings log](FINDINGS.md). Live use requires an Apple silicon Mac, macOS 26 or later and an English Skydive Session menu. The AirPods integration is experimental. It works with AirPods and other Bluetooth headphones and has been tested only on AirPods Pro 2. See [Tested devices](#tested-devices).
 
 ## Start here
 
