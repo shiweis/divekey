@@ -1,0 +1,19 @@
+name: Suggest an improvement
+description: Describe a task you want DiveKey to make easier.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is a public discussion. Leave out personal details, recordings, screenshots and logs.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: Describe the current behavior and where it gets in your way.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would work better?
+      description: For new controls, explain how you would start and stop voice and prevent accidental starts.

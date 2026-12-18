@@ -1,0 +1,65 @@
+# DiveKey
+
+Control Skydive on your Mac from your AirPods. Squeeze twice to start talking. Squeeze once to stop listening while Skydive keeps working. No keyboard needed.
+
+[Skydive](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac) is the part of ChatGPT for Mac that carries out tasks in your apps by voice or typing. DiveKey is a free, open-source menu bar app that puts its voice controls on your AirPods. It is an independent project with no affiliation to OpenAI or Apple.
+
+**Status: early preview · 0.1.28.** There is no download yet. You can [build it from source](#build-and-test). The AirPods features are experimental. Hardware tests so far used AirPods Pro 2.
+
+## What it does
+
+- **Starts and stops Skydive voice** from an AirPods squeeze, a keyboard shortcut or the menu bar window. A regular start opens Skydive if needed.
+- **Leaves the task running.** Stopping voice turns listening off. Skydive finishes what you asked.
+- **Saves usage.** Skydive counts listening time toward your allowance, even when you are silent. Turning the mic off when you finish talking stops that.
+- **Offers two gestures.** Double squeeze to start and single to stop, or a single squeeze to toggle.
+- **Takes media controls back.** When a music app claims the AirPods controls, DiveKey asks for them again.
+- **Dims other audio while you talk.** Music softens during voice and fades back afterwards.
+- **Tells you what happened.** A rising chime means Skydive is ready to listen. A falling chime means voice stopped.
+
+## Requirements
+
+- An Apple silicon Mac with macOS 26 or later
+- ChatGPT for Mac with Skydive, with its menus in English. Skydive is limited to some ChatGPT plans.
+- AirPods for the squeeze gestures. Keyboard shortcuts and the window work without them.
+- Accessibility permission for live use, so DiveKey can choose Start Voice and Stop Voice in Skydive's Session menu
+
+## Quick start
+
+1. [Build](#build-and-test) and open DiveKey. Click the **D** in the menu bar to open its window.
+2. Leave **Practice only** on and click **Start practice**. Practice plays the chimes and never starts Skydive or opens the microphone.
+3. Select your AirPods as the Mac's sound output, click **Try AirPods · 10m** and squeeze.
+4. For real voice, click **Enable Accessibility**, allow DiveKey in System Settings, then turn **Practice only** off.
+
+The [guide](docs/GUIDE.md) covers hands-free mode, every setting and troubleshooting. The [findings log](docs/FINDINGS.md) records what hardware tests showed about AirPods, macOS and Skydive.
+
+## Good to know
+
+- While voice is on, Skydive can hear you, see your screen and take actions. Check that voice stopped when it matters. If in doubt, choose **Session → Stop Voice** in Skydive.
+- With the default gesture armed, any Next media command can start voice, including one from a keyboard media key.
+- AirPods controls turn off when the Mac or its display sleeps, when the screen locks and when DiveKey quits. Arm them again afterwards.
+- DiveKey depends on Skydive's menu names and on macOS behavior that Apple does not document. An update to either can break a feature. Optional features switch themselves off when their signal disappears.
+
+## Privacy
+
+DiveKey has no telemetry, network service, speech recognition, microphone permission request or audio input stream. Skydive itself handles the microphone and the screen. Some optional features read timestamps from filtered macOS system logs and discard the log text. Accessibility grants broad control over apps, so review the source before granting it. See [Privacy and limitations](docs/GUIDE.md#privacy-and-limitations) for each feature.
+
+## Build and test
+
+You need a Mac with a recent Xcode toolchain. There are no external libraries.
+
+```sh
+./test.sh     # synthetic tests; no AirPods, Skydive or permissions needed
+./build.sh    # builds build/DiveKey.app with an ad hoc signature
+```
+
+The build is not notarized. A rebuild or move can require allowing Accessibility for the new copy again. Set `SIGN_IDENTITY` to use your own signing identity.
+
+Two optional diagnostics build with `./build-stem-probe.sh` ([AirPods probe](Tools/StemProbe/README.md)) and `./build-progress-probe.sh` ([Skydive probe](Tools/ProgressProbe/README.md)). Release packaging is described in [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for local checks and how to report a bug without sharing private data. Report security issues [privately](SECURITY.md).
+
+## License
+
+[MIT](LICENSE)

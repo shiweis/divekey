@@ -1,0 +1,1062 @@
+import AppKit
+import ApplicationServices
+
+final class Controller {
+    private let access: () -> Bool
+    private let ducking: AudioDucking
+    private let voiceInput: VoiceInput
+    private var selectingInput = false
+    private var selectedInput: String?
+    private(set) var inputWarning: String?
+    var useMacMicrophone = false {
+        didSet { inputWarning = nil }
+    }
+    var lowerAudio = false
+    var dimmingStrength: DimmingStrength = .strong
+
+    init(access: @escaping () -> Bool = { AXIsProcessTrusted() }, ducking: AudioDucking = AudioDucking(),
+         microphone: MicrophoneRouting = MacMicrophone()) {
+        self.access = access
+        self.ducking = ducking
+        voiceInput = VoiceInput(microphone)
+    }
+
+    let keys = Keys(), stems = StemInput(), nod = NodStop()
+    var update: () -> Void = {}
+    var show: () -> Void = {}
+    var sound: (String) -> TimeInterval = { _ in 0 }
+    private var audioGeneration = 0
+    private var airPodsFade: AirPodsFade?
+    private(set) var voice = Voice()
+    private(set) var state = "Ready"
+    private(set) var info = ""
+    private(set) var action = "No input yet"
+    private(set) var shortcutInfo = ""
+    private(set) var testOnly = true
+    private(set) var lastCheck = ""
+    private(set) var taskWarning = false
+    private(set) var taskNote: String?
+    var taskLimit = TaskLimit() {
+        didSet { if taskLimit != oldValue { clearTaskCheck() } }
+    }
+    private final class TaskCheck {
+        let pid: pid_t
+        let due: Double
+        init(pid: pid_t, due: Double) { self.pid = pid; self.due = due }
+    }
+    private enum TaskStep { case observe, confirm, verify }
+    private var taskCheck: TaskCheck?
+    enum IdleStatus { case unchecked, quiet, external, unavailable, failed }
+    private(set) var idleStatus: IdleStatus = .unchecked
+    var externalVoice: Bool { !hasSession && idleStatus == .external }
+    private(set) var armIssue: String?
+    var motion = false
+    private(set) var stemMode: StemMode = .separate
+    private var stemRouter = StemRouter()
+    private var pendingReturn: AirPodsReturn?
+    var waitingForAirPods: Bool { pendingReturn != nil }
+    var resumeOnReturn = false {
+        didSet {
+            if !resumeOnReturn && waitingForAirPods { lost("AirPods return canceled · Stem controls off") }
+        }
+    }
+    private var controlsChangedAt = 0.0
+    var onExit: (() -> Void)?
+    private var version = 0
+    private var startedAt = 0.0
+    var cuesEnabled: () -> Bool = { true }
+    private var airPodsAtStart: UInt32?
+    private var callCue: CallAudioCue?
+    private var lastReadingLive = false
+    // The key can remain down across a timeout, another stop, or a mode change.
+    private enum HoldTarget: Equatable { case practice(Int), voice(Int) }
+    private var held: HoldTarget?
+    private var currentHoldTarget: HoldTarget? {
+        if simulated { return .practice(simulateID) }
+        return voice.acceptsAutomaticStop ? .voice(version) : nil
+    }
+    private var lastSignal = ""
+    private var warned = false
+    private var now: Double { ProcessInfo.processInfo.systemUptime }
+    private let worker = DispatchQueue(label:"app.divekey.menu",qos:.userInitiated)
+    private var brief = false
+    private var history = [String]()
+    private var simulated = false
+    private var simulateID = 0
+    private var activation = ""
+    private var sawInput = false
+    private var recording = false
+    private var lostControlSince: Double?
+    private(set) var micUnverified = false
+    var bluetoothStop = false
+    private let bluetooth = BluetoothMute()
+    var eventsChanged: () -> Void = {}
+    private let origin = ProcessInfo.processInfo.systemUptime
+    private var events = [String]()
+    var eventText: String { events.joined(separator: "\n") }
+    private var lastRoute = ""
+    private var lastReading = ""
+    private func trace(_ event: String) {
+        if events.count >= 120 { events.removeFirst() }
+        events.append(String(format: "%8.3f  ", now - origin) + event)
+        eventsChanged()
+    }
+    private func route() {
+        let line = stems.routeSummary
+        if line != lastRoute { trace(line); lastRoute = line }
+    }
+    private func captureMediaLevel() {
+        // During a quick restart the slider can still be showing call volume.
+        // Keep the original reference and cancel the pending release.
+        let previous = airPodsFade
+        airPodsFade = nil
+        if ducking.canFade { audioGeneration += 1 }
+        guard lowerAudio, !useMacMicrophone, let device = stems.armedOutput,
+              stems.airPodsInputSelected else { return }
+        if let previous, previous.device == device, ducking.canFade {
+            airPodsFade = previous
+        } else {
+            airPodsFade = AirPodsFade(device: device, initial: stems.outputLevel(device))
+        }
+        trace(airPodsFade?.initial == nil ? "AirPods · media level unavailable" : "AirPods · media level saved")
+    }
+
+    private func watchCallAudio() {
+        guard callCue == nil, let output = airPodsAtStart, cuesEnabled() else { return }
+        callCue = CallAudioCue(output: output)
+    }
+
+    private func startCue() {
+        // Take over any unfinished fade without a full-volume spike.
+        audioGeneration += 1
+        var dimmed = false
+        if lowerAudio, let device = stems.armedOutput,
+           let message = ducking.lower(on: device, strength: dimmingStrength) {
+            trace(message)
+            dimmed = ducking.canFade
+        }
+        if !dimmed { restoreAudio() }
+
+        let delay = dimmed ? AudioDucking.attenuationRamp + 0.02 : 0
+        let generation = audioGeneration
+        if let cue = callCue {
+            cue.voiceReady(after: delay) { [weak self, weak cue] signaled in
+                guard let self, let cue, self.callCue === cue else { return }
+                self.callCue = nil
+                guard StemInput.airPodsOutputID == cue.output else {
+                    self.trace("Start cue skipped · AirPods output changed")
+                    return
+                }
+                self.playStartCue(generation, signaled ? "Bluetooth call audio" : "AirPods timeout")
+            }
+        } else if dimmed {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                self?.playStartCue(generation, "after dimming")
+            }
+        } else {
+            playStartCue(generation, "immediate")
+        }
+    }
+
+    private func playStartCue(_ generation: Int, _ reason: String) {
+        guard generation == audioGeneration, simulated || phase == .live else { return }
+        // A quiet sample can arrive while the phase is still live.
+        guard simulated || lastReadingLive else {
+            trace("Start cue skipped · Voice no longer confirmed")
+            return
+        }
+        if sound("Tink") > 0 { trace("Start cue · " + reason) }
+    }
+
+    private func stopCue(_ name: String, afterVoice: Bool = false) {
+        let duration = sound(name)
+        guard ducking.canFade, name != "Basso" else { restoreAudio(); return }
+        // The output can still be in call mode even with sound cues disabled.
+        let cueDelay = duration > 0 ? duration + 0.05 : 0
+        let delay = max(cueDelay, afterVoice ? AudioDucking.voiceReleaseDelay : 0)
+        audioGeneration += 1
+        let generation = audioGeneration
+        trace(afterVoice ? "Voice off · waiting for media audio" : "Practice ended · restoring audio")
+        if afterVoice, let transition = airPodsFade {
+            let stopped = now
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(cueDelay, AirPodsFade.firstCheck)) { [weak self] in
+                self?.waitForMedia(transition, stopped: stopped, generation: generation)
+            }
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, generation == self.audioGeneration else { return }
+            self.trace("Music fade started")
+            self.fadeAudio(step: 1, generation: generation)
+        }
+    }
+
+    private func waitForMedia(_ transition: AirPodsFade, stopped: Double, generation: Int) {
+        guard generation == audioGeneration else { return }
+        // The player can be temporarily unavailable at the mode switch.
+        // A real disconnect cancels this generation through lost().
+        let output = stems.armedOutput
+        if let output, output != transition.device { restoreAudio(); return }
+        var next = transition
+        let decision = next.observe(output.flatMap(stems.outputLevel), elapsed: now - stopped)
+        if decision == .wait {
+            DispatchQueue.main.asyncAfter(deadline: .now() + AirPodsFade.checkInterval) { [weak self] in
+                self?.waitForMedia(next, stopped: stopped, generation: generation)
+            }
+            return
+        }
+        guard output != nil else { restoreAudio(); return }
+        trace(decision == .settled ? "AirPods · media level settled" : "AirPods · media wait timed out")
+        // Renew the low gain on the returning media path before increasing it.
+        guard let message = ducking.refresh(on: transition.device), ducking.canFade else {
+            trace("AirPods · couldn’t refresh dimming")
+            restoreAudio()
+            return
+        }
+        trace(message)
+        DispatchQueue.main.asyncAfter(deadline: .now() + AirPodsFade.dimHold) { [weak self] in
+            guard let self, generation == self.audioGeneration else { return }
+            self.trace("Music fade started")
+            self.fadeAudio(step: 1, generation: generation, duration: AudioDucking.airPodsStepDuration)
+        }
+    }
+
+    private func fadeAudio(step: Int, generation: Int, duration: Double = AudioDucking.stepDuration) {
+        guard generation == audioGeneration else { return }
+        if let transition = airPodsFade, stems.armedOutput != transition.device { restoreAudio(); return }
+        guard step < AudioDucking.fadeSteps else { restoreAudio(); return }
+        guard ducking.fadeStep(step, duration: duration) else {
+            trace("Music fade unavailable · releasing dimming")
+            restoreAudio()
+            return
+        }
+        // One outstanding callback. A busy main queue can stretch the fade
+        // slightly, but cannot bunch several gain changes together.
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
+            self?.fadeAudio(step: step + 1, generation: generation, duration: duration)
+        }
+    }
+
+    func restoreAudio() {
+        audioGeneration += 1
+        airPodsFade = nil
+        if let message = ducking.restore() { trace(message) }
+    }
+    func cancelObservers() {
+        callCue = nil
+        AccessoryMute.shared.cancel()
+        bluetooth.cancel()
+        nod.stop()
+    }
+    private func observeStops(_ tag: Int) {
+        if stems.isArmed {
+            trace("Accessory mute observer on")
+            AccessoryMute.shared.listen { [weak self] in
+                guard let self, self.version == tag, self.phase == .live, self.stems.isArmed else { return }
+                self.stop("Accessory mute")
+            }
+            if bluetoothStop {
+                trace("Bluetooth mute stream requested")
+                bluetooth.listen(onPress: { [weak self] in
+                    guard let self, self.version == tag, self.phase == .live, self.stems.isArmed else { return }
+                    self.stop("Bluetooth mute")
+                }, unavailable: { [weak self] in
+                    guard let self, self.version == tag, self.phase == .live else { return }
+                    self.trace("Bluetooth mute stream unavailable")
+                    if self.handsFree {
+                        self.lost("Bluetooth mute unavailable · Stem controls off")
+                        return
+                    }
+                    self.action = "Bluetooth mute unavailable · Use Stop Voice"
+                    self.update()
+                })
+            }
+        }
+        if motion && version == tag && phase == .live { nod.start() }
+    }
+    var phase: Voice.Phase { voice.phase }
+    var hasSession: Bool { phase != .idle || simulated }
+    var exclusive: Bool { stems.controls != nil }
+    var handsFree: Bool { stems.controls?.live == true }
+    private(set) var reclaimStatus = ""
+    var canArmExclusive: Bool {
+        ExclusiveControls.allowed(practice: testOnly, busy: hasSession)
+        || ExclusiveControls.liveAllowed(practice: testOnly, busy: hasSession,
+                                      trusted: trusted, muteStop: bluetoothStop)
+    }
+    var trusted: Bool { access() }
+
+    func setup() {
+        keys.onToggle = { [weak self] in
+            guard let self else { return }
+            self.toggle(self.keys.toggleLabel)
+        }
+        keys.onHold = { [weak self] down in
+            guard let self else { return }
+            if down {
+                guard !self.hasSession, !self.handsFree else { return }
+                self.start("Hold")
+                self.held = self.currentHoldTarget
+            } else if let target = self.held {
+                self.held = nil
+                if target == self.currentHoldTarget { self.stop("Release") }
+            }
+        }
+        stems.onCommand = { [weak self] command, time in self?.handleStem(command, received: time) }
+        stems.onOutputLoss = { [weak self] uid, previous in self?.outputLost(uid, previous) }
+        stems.onDisarm = { [weak self] reason in self?.lost(reason, issue: true) }
+        stems.onEvent = { [weak self] line in self?.trace(line); self?.update() }
+        stems.onReclaim = { [weak self] status in
+            guard let self, self.exclusive else { return }
+            self.reclaimStatus = status
+            self.trace("Auto reclaim · " + status)
+            self.update()
+        }
+        nod.onStop = { [weak self] in self?.stop("Double nod") }
+        nod.onStatus = { [weak self] msg in self?.trace(msg); self?.action = msg; self?.update() }
+        do { try keys.register(); shortcutInfo = "Shortcuts ready" }
+        catch { shortcutInfo = error.localizedDescription }
+        lastCheck = trusted ? "Check Skydive to inspect the Session menu." : "Accessibility needed for live controls."
+        update()
+    }
+    func lost(_ why: String, issue: Bool = false) {
+        pendingReturn = nil
+        trace(why)
+        armIssue = issue ? why : nil
+        stems.disarm()
+        route()
+        if simulated || voice.acceptsAutomaticStop {
+            stop("Safety stop")
+        } else if !hasSession {
+            action = why
+        }
+        restoreAudio()
+        update()
+    }
+    func setTest(_ value: Bool) {
+        guard !hasSession, !stems.isArmed, !waitingForAirPods else { return }
+        controlsChangedAt = now
+        testOnly = value
+        if value { clearTaskCheck() }
+        update()
+    }
+    func setMotion(_ value: Bool) {
+        motion = value
+        if !value { nod.stop() }
+        else if phase == .live || simulated { nod.start() }
+    }
+    func setStemMode(_ mode: StemMode) {
+        guard !hasSession, !stems.isArmed, !waitingForAirPods, mode != stemMode else { return }
+        controlsChangedAt = now
+        stemMode = mode
+        update()
+    }
+
+    private func handleStem(_ command: StemCommand, received: Double) {
+        guard stems.isArmed, received >= controlsChangedAt else {
+            trace("Media \(command.rawValue) · ignored after control change")
+            return
+        }
+        // Don't commit a start's debounce until Bluetooth confirms the squeeze.
+        var next = stemRouter
+        let result = next.handle(command, mode: stemMode, busy: hasSession, received: received, now: now)
+        if result == .start && stemMode == .toggle {
+            guard let filter = stems.squeeze else {
+                trace("Media \(command.rawValue) → ignored · Bluetooth detection unavailable")
+                return
+            }
+            filter.verify(received) { [weak self, weak filter] matched in
+                guard let self, let filter, self.stems.squeeze === filter else { return }
+                guard matched else {
+                    self.trace("Media \(command.rawValue) → ignored · No matching Bluetooth squeeze")
+                    return
+                }
+                guard !self.hasSession, self.stemMode == .toggle, received >= self.controlsChangedAt,
+                      self.stems.armedOutput != nil else { return }
+                self.stemRouter = next
+                self.trace("Media \(command.rawValue) → start · Bluetooth squeeze matched")
+                self.start(command.rawValue, command: command)
+            }
+            return
+        }
+        stemRouter = next
+        trace("Media \(command.rawValue) → \(result)")
+        switch result {
+        case .start: start(command.rawValue, command: command)
+        case .stop: stop(command.rawValue)
+        case .ignore: break
+        }
+    }
+
+    func arm(_ value: Bool) {
+        if !value { lost("AirPods controls off"); return }
+        guard !exclusive, !waitingForAirPods else { return }
+        armIssue = nil
+        do { try stems.arm(mode: stemMode); action = "AirPods armed · " + stemMode.instruction }
+        catch { action = error.localizedDescription; armIssue = action }
+        trace(stems.isArmed ? action : "Could not arm")
+        route()
+        update()
+    }
+    func toggleExclusive() {
+        if waitingForAirPods {
+            lost("AirPods return canceled · Stem controls off")
+            return
+        }
+        if exclusive {
+            lost("Auto reclaim ended · Stem controls off")
+            return
+        }
+        guard canArmExclusive else { return }
+        stems.disarm()
+        let controls = ExclusiveControls(live: !testOnly, mode: stemMode)
+        requestControls(controls)
+    }
+
+    private func requestControls(_ controls: ExclusiveControls?, returningTo output: AirPodsRoute? = nil) {
+        armIssue = nil
+        let name = controls.map { $0.live ? "Hands-free" : "Exclusive practice" } ?? "Basic controls"
+        do {
+            try stems.arm(mode: stemMode, controls: controls, returningTo: output)
+            controlsChangedAt = now
+            stemRouter.blockRestarts(at: controlsChangedAt)
+            reclaimStatus = handsFree ? "Hands-free armed · No time limit" : "Watching media controls · Practice only"
+            action = name + " armed · " + stemMode.instruction
+            if output != nil { trace("AirPods returned · " + name + " rearmed · Wait 1s") }
+            trace(name + " · requested Now Playing")
+            if let controls, let deadline = controls.practiceDeadline {
+                DispatchQueue.main.asyncAfter(deadline: .now() + max(0, deadline - now)) { [weak self, weak controls] in
+                    guard let self, let controls,
+                          self.stems.controls === controls || self.pendingReturn?.controls === controls else { return }
+                    self.lost("Exclusive practice expired · Stem controls off")
+                }
+            }
+        } catch {
+            action = error.localizedDescription
+            armIssue = action
+            trace(name + " unavailable · Stem controls off")
+        }
+        route()
+        update()
+    }
+
+    private func outputLost(_ uid: String, _ previous: ExclusiveControls?) {
+        // Always stop first. A launch, failed start or ambiguous mic state
+        // needs a manual check even if the device immediately comes back.
+        let safe = !externalVoice && idleStatus != .failed &&
+            (phase == .idle || (phase == .live && !micUnverified))
+        guard resumeOnReturn, safe, !uid.isEmpty else {
+            lost("Output changed. Check voice and rearm.", issue: true)
+            return
+        }
+        lost("AirPods away · Stem controls off")
+        pendingReturn = AirPodsReturn(uid: uid, controls: previous)
+        if !hasSession { watchForReturn() }
+        update()
+    }
+
+    private func watchForReturn() {
+        guard let wait = pendingReturn else { return }
+        trace("Waiting for the same AirPods as Mac output")
+        let watching = wait.watch { [weak self, weak wait] output in
+            guard let self, let wait, self.pendingReturn === wait else { return }
+            if self.testOnly || (wait.controls == nil && Sky.running == nil) {
+                self.resumeControls(wait, output)
+                return
+            }
+            // Inspect only. Reconnecting must never launch Skydive, issue a
+            // voice command or adopt a session that started on another device.
+            let revision = wait.revision
+            self.worker.async { [weak self, weak wait] in
+                let reading = Sky.inspect().reading
+                DispatchQueue.main.async { [weak self, weak wait] in
+                    guard let self, let wait, self.pendingReturn === wait, wait.revision == revision else { return }
+                    guard reading.quiet else {
+                        self.idleStatus = reading.hasVoiceActivity ? .external : .unavailable
+                        self.lost("Check Skydive before rearming.", issue: true)
+                        return
+                    }
+                    self.idleStatus = .quiet
+                    self.resumeControls(wait, output)
+                }
+            }
+        }
+        if !watching { lost("Can’t watch AirPods output. Rearm manually.", issue: true) }
+    }
+
+    private func resumeControls(_ wait: AirPodsReturn, _ output: AirPodsRoute) {
+        guard pendingReturn === wait, StemInput.airPodsRoute == output else { return }
+        let previous = wait.controls
+        guard resumeOnReturn, !hasSession, !stems.isArmed, !externalVoice, testOnly || trusted,
+              previous == nil || (canArmExclusive && previous?.live == !testOnly && previous?.mode == stemMode),
+              previous?.live != true || Sky.running != nil,
+              (previous?.practiceDeadline ?? .infinity) > now else {
+            lost("Check controls before rearming.", issue: true)
+            return
+        }
+        pendingReturn = nil
+        // Use fresh handlers, squeeze evidence and player identity. The
+        // original Practice deadline includes time spent away from the Mac.
+        let next = previous.map {
+            ExclusiveControls(live: $0.live, mode: $0.mode, practiceDeadline: $0.practiceDeadline)
+        }
+        requestControls(next, returningTo: output)
+    }
+    // Another player can take Now Playing while the silent stream is healthy.
+    // Only a user request can restart it. Never claim ownership on playback alone.
+    func reclaimControls() {
+        guard !hasSession, stems.isArmed, !exclusive else { return }
+        trace("Reclaim requested · restarting player")
+        armIssue = nil
+        stems.disarm()
+        do {
+            try stems.arm(mode: stemMode)
+            controlsChangedAt = now
+            stemRouter.blockRestarts(at: controlsChangedAt)
+            action = "Player restarted · Wait 1s, then check DiveKey in Now Playing."
+            trace("Player restarted · media routing unverified")
+        } catch {
+            action = error.localizedDescription
+            armIssue = action
+            trace("Reclaim failed · disarmed")
+        }
+        route()
+        update()
+    }
+    private func clearTaskCheck() {
+        taskCheck = nil
+        taskNote = nil
+        taskWarning = false
+    }
+    // Only an observed, stoppable task at voice-off can get a cutoff. Skydive
+    // offers no task ID. Drop the timer as soon as we observe it end.
+    private func beginTaskCheck(_ snap: Sky.Snapshot) {
+        let minutes = taskLimit.minutes
+        guard taskLimit.enabled, TaskLimit.range.contains(minutes), snap.pid > 0, !testOnly else { return }
+        guard snap.reading.taskStopEnabled == true else {
+            trace("Auto-stop skipped · " + snap.reading.taskSummary)
+            if snap.reading.taskStopEnabled == nil {
+                taskWarning = true
+                taskNote = "Couldn’t check Stop Skydive when voice stopped. No timer was set."
+            }
+            return
+        }
+        let check = TaskCheck(pid: snap.pid, due: now + Double(minutes * 60))
+        taskCheck = check
+        taskNote = "Task limit · \(minutes) min after voice stopped, even if Skydive is still working."
+        trace("Task time limit · \(minutes) min after voice")
+        schedule(check, .observe, after: 30)
+    }
+
+    private func schedule(_ check: TaskCheck, _ step: TaskStep, after delay: Double) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak check] in
+            guard let self, let check, self.taskCheck === check, !self.hasSession, !self.externalVoice else { return }
+            self.worker.async {
+                let sampled = ProcessInfo.processInfo.systemUptime
+                let snap = Sky.inspect()
+                DispatchQueue.main.async {
+                    guard self.taskCheck === check, !self.hasSession, !self.externalVoice, !self.testOnly else { return }
+                    self.handleTaskCheck(check, step, snap, sampled: sampled)
+                }
+            }
+        }
+    }
+
+    private func handleTaskCheck(_ check: TaskCheck, _ step: TaskStep, _ snap: Sky.Snapshot, sampled: Double) {
+        defer { update() }
+        let s = snap.reading
+        lastCheck = s.diagnostics
+        guard snap.pid == check.pid, trusted else {
+            clearTaskCheck()
+            trace("Task check canceled · Skydive changed or access lost")
+            return
+        }
+        if s.hasVoiceActivity {
+            receivePostStop(snap)
+            return
+        }
+        if step == .verify {
+            clearTaskCheck()
+            if s.taskStopEnabled == false && s.quiet && s.indicator != "Task running" &&
+                s.activity != .working && s.activity != .thinking {
+                action = "Auto-stop · Stop Skydive is now disabled"
+            } else {
+                action = "Task stop unconfirmed · Check Skydive"
+                taskWarning = true
+                taskNote = "Task stop unconfirmed. Check Skydive. DiveKey won’t retry the command."
+            }
+            trace(action)
+            return
+        }
+        observeTaskChange(snap)
+        guard taskCheck === check else { return }
+        let remaining = check.due - now
+        if remaining > 0 {
+            schedule(check, .observe, after: min(30, remaining))
+            return
+        }
+        guard s.canStopTask, now - sampled < 1 else {
+            let note = "Auto-stop deferred · Status unclear. Rechecking in 30s."
+            if taskNote != note { trace(note) }
+            taskNote = note
+            schedule(check, .observe, after: 30)
+            return
+        }
+        if step == .observe {
+            trace("Task check · Voice off · Stop Skydive available · " + s.activity.rawValue)
+            schedule(check, .confirm, after: 1)
+            return
+        }
+        // One explicit menu press. Even a timeout can mean it was accepted.
+        let result = snap.pressTaskStop()
+        trace("AX Stop Skydive · " + result.rawValue)
+        taskNote = "Checking whether Skydive stopped the task…"
+        schedule(check, .verify, after: 2)
+    }
+
+    private func observeTaskChange(_ snap: Sky.Snapshot) {
+        guard let check = taskCheck else { return }
+        if snap.pid != check.pid || snap.reading.taskStopEnabled == false ||
+            ["Connecting", "Listening UI", "Mic muted"].contains(snap.reading.indicator) {
+            clearTaskCheck()
+            trace("Auto-stop canceled · Task, voice or Skydive changed")
+        }
+    }
+    // A delayed reconnect or an external restart must not leave a stale green light.
+    // These checks can only warn. They never end a session the user started elsewhere.
+    private func checkAfterStop(_ tag: Int) {
+        for seconds in [2, 6, 15] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(seconds)) { [weak self] in
+                guard let self, self.version == tag, !self.hasSession else { return }
+                self.worker.async {
+                    let snap = Sky.inspect()
+                    DispatchQueue.main.async {
+                        guard self.version == tag, !self.hasSession else { return }
+                        self.receivePostStop(snap)
+                    }
+                }
+            }
+        }
+    }
+    private func receivePostStop(_ snap: Sky.Snapshot) {
+        let s = snap.reading
+        observeTaskChange(snap)
+        lastCheck = s.diagnostics
+        if s.hasVoiceActivity {
+            version += 1
+            clearTaskCheck()
+            disarmHandsFree()
+            trace("Late voice activity detected")
+            idleStatus = .external
+            state = "Voice on again"
+            info = "Skydive reports voice after a stop. Check its microphone now."
+            _ = sound("Basso")
+            show()
+        }
+        update()
+    }
+    func check(retry: Bool = true) {
+        guard !hasSession else { return }
+        let tag = version
+        worker.async { [weak self] in
+            let snap = Sky.inspect()
+            let x = snap.reading
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.version == tag, !self.hasSession else { return }
+                self.lastCheck = x.diagnostics
+                self.observeTaskChange(snap)
+                if x.hasVoiceActivity || (self.taskWarning && x.taskStopEnabled == false) { self.clearTaskCheck() }
+                // One retry for a transiently inaccessible menu. No recurring idle polling.
+                if retry && x.open && !x.start && !x.stop && x.input != true && self.trusted {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                        guard let self, self.version == tag, !self.hasSession else { return }
+                        self.check(retry: false)
+                    }
+                }
+                if x.quiet {
+                    self.idleStatus = .quiet
+                } else if !self.externalVoice {
+                    self.idleStatus = x.hasVoiceActivity ? .external : .unavailable
+                }
+                if self.externalVoice && self.waitingForAirPods {
+                    self.lost("Voice outside DiveKey · AirPods return canceled", issue: true)
+                }
+                self.update()
+            }
+        }
+    }
+
+    func toggle(_ via: String) {
+        if hasSession { stop(via) } else { start(via) }
+    }
+    private func disarmHandsFree() {
+        pendingReturn = nil
+        guard handsFree else { return }
+        restoreAudio()
+        stems.disarm()
+        trace("Hands-free disarmed · Stem controls off")
+        route()
+    }
+    func start(_ via: String, briefTest: Bool = false, command: StemCommand? = nil) {
+        guard !hasSession, !waitingForAirPods, !(testOnly && briefTest) else { return }
+        if externalVoice { check(); show(); return }
+        if let controls = stems.controls {
+            guard controls.permitsStart(practice: testOnly, command: command, brief: briefTest) else { return }
+            guard canArmExclusive else {
+                lost("Check Accessibility and Bluetooth mute stop · Stem controls off")
+                return
+            }
+            if controls.live {
+                guard Sky.running != nil else {
+                    lost("Open Skydive and check voice before arming hands-free")
+                    return
+                }
+                controls.setBusy(true)
+            }
+        }
+        stems.squeeze?.cancel()
+        history = [via]
+        let kind = handsFree ? "Hands-free" : (briefTest ? "2s test" : (testOnly ? "Practice" : "Live"))
+        trace("\(kind) start · \(via) · \(stemMode.rawValue) · Bluetooth option \(bluetoothStop) · motion \(motion)")
+        lastRoute = ""
+        lastReading = ""
+        route()
+        action = "\(via) · Start"
+        if testOnly {
+            airPodsFade = nil
+            simulated = true
+            stems.controls?.setBusy(true)
+            let practiceLimit = 15
+            state = "Practice · talking"
+            info = "Mic off · Practice ends in \(practiceLimit)s. Squeeze once or press Practice stop."
+            startCue()
+            if motion { nod.start() }
+            simulateID += 1
+            let ticket = simulateID
+            DispatchQueue.main.asyncAfter(deadline:.now()+Double(practiceLimit)) { [weak self] in
+                if let self, self.simulateID == ticket && self.simulated { self.stop("Practice timeout") }
+            }
+            update()
+            return
+        }
+        guard trusted else {
+            disarmHandsFree()
+            state = "Accessibility needed"
+            info = "Enable DiveKey in System Settings, then try again."
+            _ = sound("Basso"); show(); return
+        }
+        state = "Starting voice…"
+        clearTaskCheck()
+        idleStatus = .unchecked
+        info = "Wait for the high chime."
+        startedAt = now
+        brief = briefTest
+        lastSignal = ""
+        warned = false
+        recording = false
+        lostControlSince = nil
+        sawInput = false
+        let cold = !handsFree && Sky.running == nil
+        voice.begin(now, launching: cold)
+        version += 1
+        let tag = version
+        if command != nil, sound("Accepted") > 0 { trace("Squeeze cue · starting voice") }
+        // Read the route before Skydive can start switching Bluetooth modes.
+        airPodsAtStart = !useMacMicrophone && stems.airPodsInputSelected ? StemInput.airPodsOutputID : nil
+        if cold { watchCallAudio() }
+        captureMediaLevel()
+        update()
+        if brief {
+            DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(12)) { [weak self] in
+                guard let self, self.version == tag, self.voice.acceptsAutomaticStop else { return }
+                self.stop("Test limit")
+            }
+        }
+        // A cold launch can activate voice by itself. For a running Skydive
+        // wait for a quiet menu before touching the system microphone.
+        if useMacMicrophone {
+            inputWarning = nil
+            if cold { prepareInput(tag, launch: true) }
+            else { tick(tag) }
+        } else if handsFree { tick(tag) }
+        else { launchSkydive(tag) }
+    }
+    private func prepareInput(_ tag: Int, launch: Bool) {
+        selectingInput = true
+        trace("Mac microphone · selecting input")
+        voiceInput.select { [weak self] uid in
+            guard let self, tag == self.version, self.phase == .opening else { return }
+            guard let uid, self.voiceInput.isCurrent(uid) else {
+                self.voice = Voice()
+                self.inputWarning = "Mac mic unavailable. Check Sound → Input or turn this off."
+                self.fail("Check Sound → Input or turn off Use Mac microphone and retry.")
+                return
+            }
+            self.selectingInput = false
+            self.selectedInput = uid
+            self.trace("Mac microphone · default input confirmed")
+            // Never reuse an AX snapshot from before the switch.
+            if launch && Sky.running == nil {
+                self.launchSkydive(tag)
+            } else {
+                // If someone opened Skydive during selection, its voice
+                // belongs to them. Apply the normal warm-start guard.
+                if launch {
+                    self.voice = Voice()
+                    self.voice.begin(self.now)
+                }
+                self.tick(tag)
+            }
+        }
+    }
+    private func releaseInput() {
+        guard selectingInput || selectedInput != nil else { return }
+        selectingInput = false
+        selectedInput = nil
+        voiceInput.release { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .restored: self.trace("Mac microphone · previous input restored")
+            case .changed: self.trace("Mac microphone · keeping changed input")
+            case .unavailable:
+                self.inputWarning = "Couldn’t restore the previous mic. Check Sound → Input."
+                self.trace("Mac microphone · restore unavailable")
+                self.update()
+            }
+        }
+    }
+    func finishInput() { voiceInput.finish() }
+
+    private func launchSkydive(_ tag: Int) {
+        // A delayed launch completion cannot restart a canceled request.
+        Sky.launch { [weak self] error in
+            guard let self, tag == self.version, self.phase == .opening else { return }
+            if let error { self.voice = Voice(); self.fail(error); return }
+            self.tick(tag)
+        }
+        DispatchQueue.main.asyncAfter(deadline:.now()+11) { [weak self] in
+            guard let self, self.version == tag, self.phase == .opening else { return }
+            self.stop("Launch timeout")
+        }
+    }
+    func stop(_ via: String, force: Bool = false) {
+        stems.squeeze?.cancel()
+        if simulated {
+            trace("Practice stop · \(via)")
+            stemRouter.blockRestarts(at: now)
+            stems.controls?.setBusy(false)
+            simulated = false; nod.stop(); simulateID += 1
+            state = "Practice · stopped"; action = "Practice · " + (history + [via]).joined(separator:" → ")
+            info = "No voice command was sent."
+            stopCue(via == "Practice timeout" ? "Timeout" : "Pop"); update(); return
+        }
+        if phase == .closing { return }
+        if !hasSession && !force { return }
+        clearTaskCheck()
+        if !hasSession { disarmHandsFree() }
+        trace("Stop requested · \(via)")
+        route()
+        cancelObservers()
+        action = "\(via) · Stop"
+        if !hasSession && !trusted { fail("Check Skydive manually. DiveKey needs Accessibility access."); return }
+        version += 1
+        // Even a cold start is safe to cancel before we try to launch the app.
+        if selectingInput { voice = Voice() }
+        else { voice.stop(now) }
+        micUnverified = false
+        if phase == .idle {
+            releaseInput()
+            restoreAudio()
+            disarmHandsFree()
+            stemRouter.blockRestarts(at: now)
+            state = "Start canceled"; info = "Released before Start Voice was sent."; update(); return
+        }
+        state = "Stopping voice…"; info = "Checking the menu and microphone."
+        update(); tick(version)
+    }
+    private func fail(_ reason: String) {
+        if phase == .idle { releaseInput() }
+        restoreAudio()
+        disarmHandsFree()
+        cancelObservers()
+        trace("Failed · \(phase.rawValue) · check Skydive")
+        if !externalVoice { idleStatus = .failed }
+        state = phase == .uncertain ? "Check mic in Skydive now" : "Couldn’t start voice"
+        info = reason
+        _ = sound("Basso"); show()
+    }
+    private func tick(_ tag: Int) {
+        guard tag == version, voice.monitoring else { return }
+        worker.async { [weak self] in
+            let snap = Sky.inspect()
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.version == tag else { return }
+                self.consume(snap, tag)
+            }
+        }
+    }
+    private func consume(_ snap: Sky.Snapshot, _ tag: Int) {
+        let s = snap.reading
+        let before = phase
+        lastReadingLive = s.live
+        if (before == .opening || before == .starting) && s.indicator == "Connecting" {
+            watchCallAudio()
+        }
+        if before == .opening, useMacMicrophone, selectedInput == nil, s.quiet {
+            prepareInput(tag, launch: false)
+            return
+        }
+        if s.input == true { sawInput = true }
+        let timestamp = now
+        let startedHere = voice.sentStart || recording
+        let effect = voice.step(s, timestamp)
+        if phase == .idle {
+            releaseInput()
+            if s.quiet { idleStatus = .quiet }
+            else if s.hasVoiceActivity { idleStatus = .external }
+        }
+        let observation = "AX start \(s.start) stop \(s.stop) · \(s.indicator) · input \(s.input.map { $0 ? "active" : "idle" } ?? "unknown") · \(s.taskSummary)"
+        if observation != lastReading { trace(observation); lastReading = observation }
+        if effect != .wait { trace("\(effect) · \(phase.rawValue)") }
+        if stems.isArmed { route() }
+        if phase == .idle && before != .idle { stemRouter.blockRestarts(at: timestamp) }
+        let changed = lastCheck != s.diagnostics
+        lastCheck = s.diagnostics
+        // Losing the listening badge alone is common. Only loss of control or
+        // a conflicting indication starts the hands-free safety deadline.
+        if handsFree && phase == .live && !s.canContinue && !s.quiet {
+            let since = lostControlSince ?? timestamp
+            lostControlSince = since
+            if !s.open || timestamp - since >= 5 {
+                lost("Lost Skydive voice status · Check microphone")
+                return
+            }
+        } else { lostControlSince = nil }
+        let wasUnverified = micUnverified
+        // A quiet sample has its own short debounce in Voice.step.
+        micUnverified = phase == .live && (s.quiet ? wasUnverified : !s.live)
+        if phase == .live && wasUnverified != micUnverified {
+            if micUnverified {
+                trace("Mic unverified · Monitoring continues")
+                state = "Mic unverified"
+                info = handsFree ? "Skydive may still hear you. Squeeze once or use Stop Voice." :
+                    "Skydive may still hear you. Use Stop Voice when done."
+            } else {
+                trace("Voice confirmed again")
+                showListening(s)
+            }
+        }
+        if s.stop && !s.indicator.isEmpty && s.indicator != "Voice available" { lastSignal = s.indicator }
+        if (before == .opening || before == .starting) && s.stop && s.input != true {
+            state = "Waiting for mic…"
+            info = (lastSignal.isEmpty ? "Voice mode requested" : lastSignal) + " · Waiting for active audio input."
+        }
+        if phase == .closing && before != .closing {
+            cancelObservers()
+            warned = before != .live
+            if before == .live {
+                trace("Stop requested · Skydive mute")
+                action = "Skydive mute · Stop"
+                state = "Stopping voice…"
+                info = "Mute detected. Confirming voice is off."
+            } else {
+                state = "Safety stop…"
+                info = "Couldn’t verify input. Closing voice."
+            }
+        }
+        switch effect {
+        case .pressStart, .pressStop:
+            let inputChanged = effect == .pressStart && selectedInput.map { !voiceInput.isCurrent($0) } == true
+            let result: Sky.Snapshot.Press = inputChanged ? .notSent : snap.press(effect == .pressStart)
+            trace("AX \(effect) · \(result.rawValue)")
+            if result == .notSent {
+                voice.pressNotDispatched(effect)
+                if phase == .idle {
+                    stemRouter.blockRestarts(at: now)
+                    fail(inputChanged ? "Input changed. Check Sound → Input and retry." :
+                        "Start Voice changed before the press. Check Skydive and retry.")
+                } else if effect == .pressStart {
+                    warned = true
+                    state = "Checking launch…"
+                    info = "Start Voice changed. Checking for automatic voice."
+                }
+            }
+        case .ready:
+            recording = true
+            let latency = String(format:"%.2fs",now-startedAt)
+            activation = latency
+            showListening(s)
+            action += " · \(latency)"
+            if brief {
+                DispatchQueue.main.asyncAfter(deadline:.now() + .seconds(2)) { [weak self] in
+                    guard let self, self.version == tag, self.phase == .live else { return }
+                    self.stop("2-second test")
+                }
+            }
+            observeStops(tag)
+            guard version == tag, phase == .live else { return }
+            startCue()
+        case .reminder:
+            if !brief {
+                if !micUnverified { info = "Voice still on after one minute · Use Stop Voice when you’re done." }
+                _ = sound("Reminder")
+            }
+        case .ended:
+            cancelObservers()
+            if handsFree {
+                if recording && !warned {
+                    stems.controls?.setBusy(false)
+                    trace("Hands-free ready · Voice off · Still armed")
+                } else { disarmHandsFree() }
+            }
+            checkAfterStop(tag)
+            if startedHere && s.quiet { beginTaskCheck(snap) }
+            state = "Voice stopped"
+            info = warned ? "Start was unverified. Voice is now off." : "Voice off · Skydive can finish its task."
+            if handsFree { info = "Voice off · Wait 1s · " + stemMode.instruction }
+            if brief && recording {
+                let source = before == .live ? "Skydive stopped" : action
+                action = source + " → off · " + activation + (sawInput ? " · input seen" : " · input unverified")
+            } else if !recording {
+                action = "Start unverified · Stop Voice confirmed"
+                info = (lastSignal.isEmpty ? "Menu changed" : lastSignal) + " · No active microphone detected."
+            } else {
+                action = (history + [(before == .live ? "Skydive stopped" : action)]).joined(separator:" → ") + " · " + activation
+            }
+            stopCue((warned || !recording) ? "Basso" : "Pop", afterVoice: true)
+            recording = false
+            if s.quiet { watchForReturn() }
+        case .failed:
+            if phase != .uncertain && !s.indicator.isEmpty {
+                fail("Skydive reports " + s.indicator + ". Check Skydive directly.")
+                break
+            }
+            fail(phase == .uncertain ? "Off is unconfirmed. Use Session → Stop Voice and retry Stop here." : "No enabled Start Voice. Check Skydive setup and its English Session menu.")
+        case .canceled:
+            restoreAudio()
+            disarmHandsFree()
+            cancelObservers()
+            if s.quiet { checkAfterStop(tag) }
+            if externalVoice {
+                trace("Start canceled · Voice activity outside DiveKey")
+                action = "Start canceled · Check Skydive"
+                state = "Check Skydive"
+                info = "Skydive may already be listening. No voice command was sent."
+            } else {
+                state = "No change"
+                info = "Input is off."
+            }
+        case .wait: break
+        }
+        if before != phase || changed || wasUnverified != micUnverified || effect != .wait { update() }
+        if voice.monitoring {
+            DispatchQueue.main.asyncAfter(deadline:.now() + (phase == .live ? 0.6 : 0.15)) { [weak self] in self?.tick(tag) }
+        } else if phase == .idle { onExit?() }
+    }
+
+    private func showListening(_ s: Reading) {
+        state = s.input == true ? "Listening" : "Voice on"
+        info = handsFree ? "Squeeze once to stop · Hands-free stays armed." :
+            (brief ? "Voice test · Stopping in 2 seconds." : "Voice on · Use Stop Voice when you’re done.")
+    }
+}

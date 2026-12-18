@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>DiveKey</string>
+<key>CFBundleDisplayName</key><string>DiveKey</string>
+<key>CFBundleIdentifier</key><string>app.divekey.DiveKey</string>
+<key>CFBundleExecutable</key><string>DiveKey</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.1.28</string>
+<key>CFBundleVersion</key><string>29</string>
+<key>LSMinimumSystemVersion</key><string>26.0</string>
+<key>CFBundleIconFile</key><string>DiveKey.icns</string>
+<key>LSUIElement</key><true/>
+<key>LSMultipleInstancesProhibited</key><true/>
+<key>NSMotionUsageDescription</key><string>When you enable double nod, DiveKey reads headphone motion during voice or practice to detect a stop gesture.</string>
+</dict></plist>

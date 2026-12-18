@@ -1,0 +1,36 @@
+name: CI
+
+"on":
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: Test and build on Apple silicon
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check toolchain and app metadata
+        run: |
+          test "$(uname -m)" = arm64
+          swiftc --version
+          plutil -lint Info.plist
+      - name: Run synthetic tests
+        run: ./test.sh
+      - name: Build and verify the app
+        run: SIGN_IDENTITY=- ./build.sh
+      - name: Build the optional stem probe
+        run: ./build-stem-probe.sh
+      - name: Build the optional progress probe
+        run: ./build-progress-probe.sh

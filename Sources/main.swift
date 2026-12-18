@@ -1,0 +1,390 @@
+import AppKit
+import ApplicationServices
+import ServiceManagement
+import Darwin
+
+private func footprint() -> String {
+    var data = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout.size(ofValue:data) / 4)
+    let result = withUnsafeMutablePointer(to:&data) { pointer in
+        pointer.withMemoryRebound(to:integer_t.self,capacity:Int(count)) {
+            task_info(mach_task_self_,task_flavor_t(TASK_VM_INFO),$0,&count)
+        }
+    }
+    return result == KERN_SUCCESS ? String(format:"%.1f MiB",Double(data.phys_footprint)/1048576) : "unknown memory"
+}
+
+final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    let c = Controller()
+    var item: NSStatusItem!
+    let panel = NSWindow(contentRect: Dashboard.boundsRect,
+                         styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+    private let ui = Dashboard(frame: Dashboard.boundsRect)
+    private var stopDeviceUpdates: (() -> Void)?
+    let cues = Cues()
+    private var previewID = 0
+    var measuring = false
+    private var eventsWindow: NSWindow?
+    private var eventsView: NSTextView?
+    // Track actual closes. Hidden and minimized windows still belong in ⌘Tab.
+    private var openWindows = Set<NSWindow>()
+    var pendingQuit = false
+    let prefs = UserDefaults.standard
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let launchedAtLogin = NSAppleEventManager.shared().currentAppleEvent?
+            .paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+        installMenus()
+        item = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
+        item.button?.target = self
+        item.button?.action = #selector(present)
+        panel.title = "DiveKey"
+        panel.isReleasedWhenClosed = false
+        panel.delegate = self
+        panel.contentView = ui
+        let mode = StemMode(rawValue: prefs.string(forKey: "stemMode") ?? "") ?? .separate
+        c.setStemMode(mode)
+        c.resumeOnReturn = prefs.bool(forKey: "resumeOnReturn")
+        if let choice = prefs.string(forKey: "dimmingStrength").flatMap(DimmingStrength.init(rawValue:)) {
+            c.dimmingStrength = choice
+        }
+        c.useMacMicrophone = prefs.bool(forKey: "useMacMicrophone")
+        c.taskLimit = TaskLimit.load(from: prefs)
+        ui.configure(self)
+        ui.sound.state = prefs.bool(forKey: "silent") ? .off : .on
+        ui.login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        panel.center()
+        c.update = { [weak self] in self?.render() }
+        c.eventsChanged = { [weak self] in self?.refreshEvents() }
+        c.show = { [weak self] in self?.present() }
+        c.cuesEnabled = { [weak self] in self?.ui.sound.state == .on }
+        c.sound = { [weak self] name in self?.play(name) ?? 0 }
+        c.onExit = { [weak self] in if self?.pendingQuit == true { self?.finishQuit() } }
+        c.setup()
+        if let preset = ShortcutPreset(rawValue: prefs.string(forKey: "shortcutPreset") ?? ""), preset != .automatic {
+            chooseShortcuts(preset)
+        }
+        c.setTest(!prefs.bool(forKey:"live") || !c.trusted)
+        let nc = NSWorkspace.shared.notificationCenter
+        for notification in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification,NSWorkspace.screensDidSleepNotification] {
+            nc.addObserver(self,selector:#selector(suspend),name:notification,object:nil)
+        }
+        DistributedNotificationCenter.default().addObserver(self,selector:#selector(suspend),name:Notification.Name("com.apple.screenIsLocked"),object:nil)
+        if !launchedAtLogin {
+            present()
+            if c.trusted && !panel.isKeyWindow { c.check() }
+        }
+    }
+    @objc func suspend() { c.lost("Sleeping or locked · AirPods controls off") }
+    func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {
+        present()
+        return false
+    }
+    func applicationDidBecomeActive(_ notification: Notification) {
+        guard !openWindows.isEmpty, !pendingQuit, NSApp.modalWindow == nil else { return }
+        // Let a deliberate click into Events keep that window in front.
+        if let event = NSApp.currentEvent, event.type == .leftMouseDown,
+           let eventsWindow, event.window === eventsWindow { return }
+        if openWindows.contains(panel) {
+            showSettings()
+        } else {
+            eventsWindow?.makeKeyAndOrderFront(nil)
+        }
+    }
+    func windowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow else { return }
+        if window === panel { stopDeviceUpdates?(); stopDeviceUpdates = nil }
+        openWindows.remove(window)
+        if openWindows.isEmpty {
+            NSApp.setActivationPolicy(.accessory)
+        }
+    }
+    func windowDidBecomeKey(_ n:Notification) { refresh(); if !c.hasSession && c.trusted { c.check() } }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool { false }
+    @objc func present() {
+        ui.select(.controls)
+        showSettings()
+        NSApp.activate()
+    }
+    @objc func settings() {
+        ui.select(.settings)
+        showSettings()
+        NSApp.activate()
+    }
+    private func showSettings() {
+        guard panel.contentView === ui, !pendingQuit, NSApp.modalWindow == nil else { return }
+        openWindows.insert(panel)
+        if stopDeviceUpdates == nil {
+            stopDeviceUpdates = StemInput.observeDevices { [weak self] in self?.refresh() }
+        }
+        if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+        refresh()
+        if panel.isMiniaturized { panel.deminiaturize(nil) }
+        panel.makeKeyAndOrderFront(nil)
+    }
+    private func installMenus() {
+        let bar = NSMenu()
+        func menu(_ title: String) -> NSMenu {
+            let submenu = NSMenu(title: title)
+            bar.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = submenu
+            return submenu
+        }
+        let app = menu("DiveKey")
+        app.addItem(withTitle: "Settings…", action: #selector(settings), keyEquivalent: ",").target = self
+        app.addItem(.separator())
+        app.addItem(withTitle: "Hide DiveKey", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        app.addItem(withTitle: "Quit DiveKey", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let edit = menu("Edit")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let window = menu("Window")
+        window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        NSApp.mainMenu = bar
+        NSApp.windowsMenu = window
+    }
+    func refresh() {
+        ui.refreshRoute()
+        render()
+    }
+    @discardableResult
+    func play(_ name:String) -> TimeInterval {
+        previewID += 1
+        guard ui.sound.state == .on else { return 0 }
+        return cues.play(name)
+    }
+    func render() {
+        guard panel.contentView === ui else { return }
+        ui.render(c, item: item)
+    }
+    @objc func setPractice() {
+        if ui.dry.state == .off && !c.trusted { ui.dry.state = .on; permission(); return }
+        c.setTest(ui.dry.state == .on)
+        prefs.set(!c.testOnly,forKey:"live")
+    }
+    @objc func setShortcuts() {
+        let i = ui.presets.indexOfSelectedItem
+        guard !c.hasSession, ShortcutPreset.allCases.indices.contains(i) else { render(); return }
+        chooseShortcuts(ShortcutPreset.allCases[i])
+    }
+    private func chooseShortcuts(_ preset: ShortcutPreset) {
+        do {
+            try c.keys.select(preset)
+            prefs.set(preset.rawValue, forKey: "shortcutPreset")
+            ui.shortcutError = nil
+        } catch {
+            ui.shortcutError = error.localizedDescription
+        }
+        render()
+    }
+    @objc func setGestures() {
+        let index = ui.gestures.indexOfSelectedItem
+        guard !c.hasSession, StemMode.allCases.indices.contains(index) else { render(); return }
+        c.setStemMode(StemMode.allCases[index])
+        prefs.set(c.stemMode.rawValue,forKey:"stemMode")
+    }
+    @objc func previewReminder() {
+        guard !c.hasSession else { return }
+        previewID += 1
+        cues.play("Reminder")
+    }
+    @objc func sounds() { prefs.set(ui.sound.state == .off,forKey:"silent"); render() }
+    @objc func setTaskLimit() {
+        c.taskLimit.enabled = ui.taskLimit.state == .on
+        c.taskLimit.save(to: prefs)
+        render()
+    }
+    @objc func stepTaskMinutes() {
+        ui.taskMinutes.integerValue = ui.taskStepper.integerValue
+        setTaskMinutes()
+    }
+    @objc func setTaskMinutes() {
+        guard c.taskLimit.enabled else { return }
+        let value = ui.taskMinutes.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let minutes = Int(value), TaskLimit.range.contains(minutes) else {
+            ui.taskMinutes.integerValue = c.taskLimit.minutes
+            ui.showInvalidLimit(c.taskLimit.minutes)
+            return
+        }
+        c.taskLimit.minutes = minutes
+        c.taskLimit.save(to: prefs)
+        render()
+    }
+    @objc func setArm() { c.arm(ui.arm.state == .on); refresh() }
+    @objc func reclaimControls() { c.reclaimControls(); refresh() }
+    @objc func setResumeOnReturn() {
+        c.resumeOnReturn = ui.resumeOnReturn.state == .on
+        prefs.set(c.resumeOnReturn, forKey: "resumeOnReturn")
+        refresh()
+    }
+    @objc func toggleExclusive() {
+        if !c.waitingForAirPods && !c.exclusive && !c.testOnly && (Sky.running == nil || c.externalVoice) {
+            inspect()
+            return
+        }
+        c.toggleExclusive()
+        refresh()
+    }
+    @objc func setMotion() { c.setMotion(ui.nod.state == .on) }
+    @objc func setLowerAudio() {
+        if !c.hasSession {
+            c.lowerAudio = ui.lowerAudio.state == .on
+            if !c.lowerAudio { c.restoreAudio() }
+        }
+        render()
+    }
+    @objc func setDimmingStrength() {
+        let index = ui.dimmingStrength.selectedSegment
+        if c.lowerAudio, !c.hasSession, DimmingStrength.allCases.indices.contains(index) {
+            c.dimmingStrength = DimmingStrength.allCases[index]
+            prefs.set(c.dimmingStrength.rawValue, forKey: "dimmingStrength")
+        }
+        render()
+    }
+    @objc func setBluetoothStop() {
+        if !c.hasSession && !c.exclusive && !c.waitingForAirPods { c.bluetoothStop = ui.bluetoothStop.state == .on }
+        render()
+    }
+    @objc func setMacMicrophone() {
+        if !c.hasSession && !c.externalVoice {
+            c.useMacMicrophone = ui.macMicrophone.state == .on
+            prefs.set(c.useMacMicrophone, forKey: "useMacMicrophone")
+        }
+        render()
+    }
+    @objc func showEvents() {
+        if eventsWindow == nil {
+            let window = NSWindow(contentRect:NSRect(x:0,y:0,width:560,height:344),
+                                  styleMask:[.titled,.closable,.resizable],backing:.buffered,defer:false)
+            window.title = "DiveKey Events"
+            window.isReleasedWhenClosed = false
+            window.delegate = self
+            window.contentMinSize = NSSize(width:330,height:160)
+            let scroll = NSTextView.scrollableTextView()
+            scroll.frame = NSRect(x:0,y:48,width:560,height:296)
+            scroll.autoresizingMask = [.width,.height]
+            let view = scroll.documentView as! NSTextView
+            view.isEditable = false
+            view.isSelectable = true
+            view.isRichText = false
+            view.font = .monospacedSystemFont(ofSize:12,weight:.regular)
+            view.textContainerInset = NSSize(width:10,height:10)
+            view.setAccessibilityLabel("Recent events")
+            window.contentView?.addSubview(scroll)
+            let copy = NSButton(title:"Copy events",target:self,action:#selector(copyEvents))
+            copy.frame = NSRect(x:428,y:8,width:124,height:32)
+            copy.autoresizingMask = [.minXMargin]
+            window.contentView?.addSubview(copy)
+            if let frame = panel.screen?.visibleFrame {
+                let room = max(frame.maxX - panel.frame.maxX, panel.frame.minX - frame.minX) - 10
+                if room >= window.contentMinSize.width && room < window.frame.width {
+                    window.setContentSize(NSSize(width:room,height:344))
+                }
+            }
+            eventsView = view
+            eventsWindow = window
+        }
+        guard let window = eventsWindow else { return }
+        if !window.isVisible, let screen = panel.screen {
+            // Place beside the controls if possible, otherwise below Stop Voice.
+            let right = panel.frame.maxX + 10
+            let left = panel.frame.minX - 10 - window.frame.width
+            let fitsRight = right + window.frame.width <= screen.visibleFrame.maxX
+            let fitsLeft = left >= screen.visibleFrame.minX
+            let x = fitsRight ? right : (fitsLeft ? left : panel.frame.minX)
+            let y = fitsRight || fitsLeft ? panel.frame.maxY : panel.frame.maxY - 165
+            window.setFrameTopLeftPoint(NSPoint(x:x,y:y))
+        }
+        openWindows.insert(window)
+        window.makeKeyAndOrderFront(nil)
+        refreshEvents()
+    }
+    private func refreshEvents() {
+        guard eventsWindow?.isVisible == true, let view = eventsView else { return }
+        let follow = view.visibleRect.maxY >= view.bounds.maxY - 2
+        let text = c.eventText
+        view.string = text.isEmpty ? "No events yet." : text
+        if follow { view.scrollToEndOfDocument(nil) }
+    }
+    @objc func copyEvents() {
+        let text = c.eventText
+        guard !text.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text,forType:.string)
+    }
+    @objc func begin() { c.start("Button") }
+    @objc func end() { c.stop("Button",force:!c.testOnly || c.externalVoice) }
+    @objc func preview() {
+        guard !c.hasSession else { return }
+        previewID += 1
+        let id = previewID
+        cues.play("Accepted")
+        for (delay, name) in [(0.65, "Tink"), (1.75, "Pop")] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, self.previewID == id, !self.c.hasSession else { return }
+                self.cues.play(name)
+            }
+        }
+    }
+    @objc func inspect() { refresh(); c.check() }
+    @objc func test() { c.start("Live check",briefTest:true) }
+    @objc func permission() {
+        let prompt = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String:true] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(prompt)
+        render()
+    }
+    @objc func setLogin() {
+        do {
+            if ui.login.state == .on { try SMAppService.mainApp.register() }
+            else { try SMAppService.mainApp.unregister() }
+            if SMAppService.mainApp.status == .requiresApproval { ui.loginNote.stringValue = "Approve in Login Items." }
+        } catch { ui.loginNote.stringValue = error.localizedDescription; ui.loginNote.toolTip = error.localizedDescription }
+        ui.login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+    }
+    @objc func measure() {
+        guard !measuring else { return }
+        measuring = true
+        ui.measureButton.isEnabled = false
+        ui.perf.stringValue = "Sampling this process for 10 seconds…"
+        let t = ProcessInfo.processInfo.systemUptime, cpu = clock()
+        DispatchQueue.main.asyncAfter(deadline:.now()+10) { [weak self] in
+            guard let self else { return }
+            let dt = ProcessInfo.processInfo.systemUptime - t
+            let usage = Double(clock()-cpu) / Double(CLOCKS_PER_SEC) / dt * 100
+            self.ui.perf.stringValue = String(format:"%.3f%% CPU   ·   %@   ·   %.1fs",usage,footprint(),dt)
+            self.ui.measureButton.isEnabled = true; self.measuring = false
+        }
+    }
+    @objc func quitNow() { NSApp.terminate(nil) }
+    func finishQuit() { if pendingQuit { pendingQuit = false; NSApp.reply(toApplicationShouldTerminate:true) } }
+    func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply {
+        if c.waitingForAirPods { c.lost("Quitting · AirPods return canceled") }
+        if c.phase == .uncertain {
+            let confirm = NSAlert()
+            confirm.messageText = "Check the microphone in Skydive first"
+            confirm.informativeText = "DiveKey cannot confirm that voice is off. Quitting could leave Skydive listening."
+            confirm.addButton(withTitle:"Keep open"); confirm.addButton(withTitle:"Quit anyway")
+            return confirm.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+        }
+        if c.voice.risk {
+            pendingQuit = true; c.stop("Quit")
+            if !c.hasSession { pendingQuit = false; return .terminateNow }
+            DispatchQueue.main.asyncAfter(deadline:.now()+8) { [weak self] in
+                if let self, self.pendingQuit { self.pendingQuit = false; NSApp.reply(toApplicationShouldTerminate:false); self.present() }
+            }
+            return .terminateLater
+        }
+        if c.hasSession { c.stop("Quit") }
+        return .terminateNow
+    }
+    func applicationWillTerminate(_ note:Notification) {
+        stopDeviceUpdates?()
+        c.finishInput()
+        c.restoreAudio()
+        c.cancelObservers(); c.keys.unregister(); c.stems.disarm()
+    }
+}
+let application = NSApplication.shared
+let delegate = App()
+application.delegate = delegate
+application.run()

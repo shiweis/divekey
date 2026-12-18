@@ -1,0 +1,35 @@
+# Local builds and release packages
+build/
+/dist/
+*.app/
+*.dSYM/
+*.xcarchive/
+*.dmg
+*.pkg
+*.zip
+.DS_Store
+
+# Local configuration and signing material
+.env
+.env.*
+!.env.example
+*.p8
+*.p12
+*.pem
+*.key
+*.cer
+*.mobileprovision
+*.provisionprofile
+*.keychain
+*.keychain-db
+
+# Device captures, system logs and diagnostic exports
+*.pklg
+*.pcap
+*.pcapng
+*.logarchive/
+*.log
+*.ndjson
+*.ips
+*.crash
+*.trace/

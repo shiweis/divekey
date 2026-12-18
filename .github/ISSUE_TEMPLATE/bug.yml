@@ -1,0 +1,47 @@
+name: Report a bug
+description: Report a missed gesture, an unexpected voice state, a setup problem or another bug.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **If voice may still be on, use Session → Stop Voice in Skydive and check its microphone indicator.** You can report what happened without running another live test.
+
+        Issues are public. Omit names, account details, serial numbers, recordings, screenshots, packet captures and raw logs. For a possible security vulnerability, follow SECURITY.md.
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Include DiveKey and macOS. Add the Skydive version and headphone model if relevant and known.
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: When did this happen?
+      options:
+        - Setup or idle
+        - Practice
+        - Two-second live voice test
+        - Live voice
+        - Unsure
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do and what happened?
+      description: Include the expected result, the actual result and whether you could confirm voice was off.
+      placeholder: I double-squeezed during music playback. The song skipped and I heard no start chime.
+    validations:
+      required: true
+  - type: input
+    id: route
+    attributes:
+      label: Audio and controls
+      description: For audio issues, describe the input and output types, gesture mode and any music playback. Omit personal device names.
+  - type: input
+    id: events
+    attributes:
+      label: Optional event summary
+      description: Summarize the relevant action and result in your own words. Keep the full trace private.
+      placeholder: Media Next started Practice. No Pause arrived. Practice timed out.
