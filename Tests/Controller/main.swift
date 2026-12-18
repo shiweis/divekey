@@ -1702,6 +1702,117 @@ do {
 }
 
 do {
+    // A new connection is AirPods back after a minute or more. AirPods already
+    // there at launch, a dropout or a quick switch to iPhone don't count.
+    var arrival = AirPodsArrival()
+    expect(!arrival.observe(airPods: true, at: 0))
+    expect(!arrival.observe(airPods: true, at: 5))
+    expect(!arrival.observe(airPods: false, at: 10))
+    expect(!arrival.observe(airPods: true, at: 69))
+    expect(!arrival.observe(airPods: false, at: 100))
+    expect(!arrival.observe(airPods: false, at: 130)) // Still away since 100.
+    expect(arrival.observe(airPods: true, at: 160))
+    expect(!arrival.observe(airPods: true, at: 161))
+    var fresh = AirPodsArrival()
+    expect(!fresh.observe(airPods: false, at: 0))
+    expect(fresh.observe(airPods: true, at: 1)) // Away since before launch.
+
+    DispatchQueue.reset()
+    StemInput.select(nil)
+    var connected = 0, away = 0
+    var watch: AirPodsConnections? = AirPodsConnections()
+    watch?.connected = { connected += 1 }
+    watch?.away = { away += 1 }
+    expect(watch?.start() == true)
+    StemInput.select(1)
+    DispatchQueue.advance(0.9)
+    expect(connected == 0) // The output must hold for a second.
+    DispatchQueue.advance(0.2)
+    expect(connected == 1 && away == 0)
+    StemInput.select(nil)
+    DispatchQueue.advance(3) // Missing routes get a few more looks first.
+    expect(away == 1)
+    StemInput.select(1)
+    DispatchQueue.advance(1.1)
+    expect(connected == 1) // A dropout.
+    StemInput.select(nil)
+    DispatchQueue.advance(60)
+    StemInput.select(1)
+    StemInput.select(nil) // A flicker never counts.
+    StemInput.select(1)
+    DispatchQueue.advance(1.1)
+    expect(connected == 2 && away == 2)
+    StemInput.select(1, uid: "other-pair") // A route change while AirPods stay.
+    DispatchQueue.advance(5)
+    expect(connected == 2)
+    watch = nil
+    expect(StemInput.outputChanged == nil)
+    StemInput.select(1)
+    print("PASS AirPods connect · only a new connection counts, once the route holds")
+}
+
+do {
+    // Connecting AirPods asks only while the controls are off and nothing
+    // brings them back. Turning them on from the prompt uses the rearm checks.
+    DispatchQueue.reset()
+    Sky.running = nil
+    Sky.active = false
+    Sky.presses = []
+    Sky.checks = 0
+    StemInput.select(1)
+    var saved = [Bool]()
+    let c = Controller(access: { true }, ducking: AudioDucking { _, _, _ in 0 }, microphone: TestMicrophone())
+    c.handsFreeChoiceChanged = { saved.append($0) }
+    c.setup()
+    expect(!c.offersControls) // Dry run is on until launch turns it off.
+    c.chooseHandsFree("AirPods connected")
+    expect(!c.keepHandsFree)
+    c.setTest(false)
+    c.resume("Launch")
+    expect(c.offersControls)
+    c.askOnConnect = false
+    expect(!c.offersControls)
+    c.askOnConnect = true
+    c.suspend("Screen lock")
+    expect(!c.offersControls)
+    c.chooseHandsFree("AirPods connected")
+    expect(!c.keepHandsFree)
+    c.resume("Unlocked")
+    expect(c.offersControls && saved.isEmpty)
+
+    // Skydive is closed: the choice waits, and DiveKey never opens it.
+    c.bluetoothStop = false
+    c.chooseHandsFree("AirPods connected")
+    expect(c.keepHandsFree && c.rearmPending && c.bluetoothStop && !c.offersControls && saved == [true])
+    DispatchQueue.advance(5)
+    expect(!c.stems.isArmed && Sky.checks == 0 && Sky.presses.isEmpty)
+    Sky.running = 1
+    c.retryHandsFree("Skydive opened")
+    DispatchQueue.advance(0)
+    expect(c.handsFree && Sky.checks == 1 && Sky.presses.isEmpty && !c.offersControls)
+    expect(StemInput.outputChanged == nil)
+
+    // Waiting for the same AirPods to return never asks.
+    c.resumeOnReturn = true
+    c.stems.loseOutput()
+    expect(c.waitingForAirPods && !c.offersControls)
+    c.toggleExclusive()
+    expect(!c.waitingForAirPods && !c.keepHandsFree && c.offersControls && saved == [true, false])
+    StemInput.select(1)
+
+    // With Skydive open and quiet, Turn on works within a second.
+    c.chooseHandsFree("AirPods connected")
+    expect(c.rearmPending && !c.stems.isArmed)
+    DispatchQueue.advance(1.1)
+    expect(c.handsFree && !c.hasSession && Sky.presses.isEmpty && Sky.checks == 2)
+    c.toggleExclusive()
+    expect(!c.stems.isArmed && c.offersControls && StemInput.outputChanged == nil)
+    c.setTest(true)
+    expect(!c.offersControls)
+    print("PASS AirPods connect · asks only while the controls are off, and Turn on never opens Skydive")
+}
+
+do {
     DispatchQueue.reset()
     Sky.presses = []
     Sky.active = false
