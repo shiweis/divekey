@@ -21,12 +21,13 @@ Control Skydive on your Mac from your AirPods. Squeeze twice to start talking. S
 - An Apple silicon Mac with macOS 26 or later
 - ChatGPT for Mac with Skydive, with its menus in English. Skydive is limited to some ChatGPT plans.
 - AirPods for the squeeze gestures. Keyboard shortcuts and the window work without them.
-- Accessibility permission for live use, so DiveKey can choose Start Voice and Stop Voice in Skydive's Session menu
+- [Accessibility permission](docs/GUIDE.md#turn-on-accessibility) for live use, so DiveKey can choose Start Voice and Stop Voice in Skydive's Session menu
+- An administrator account for AirPods controls, which read the live system log. See [Permissions](docs/GUIDE.md#permissions).
 
 ## Quick start
 
 1. [Build](#build-and-test) and open DiveKey. Click the **D** in the menu bar to open its window.
-2. Click **Enable Accessibility…** and allow DiveKey in System Settings.
+2. Click **Enable Accessibility…** and turn on DiveKey in **System Settings → Privacy & Security**. If DiveKey still says Accessibility needed after a rebuild, [remove the old entry](docs/GUIDE.md#stale-accessibility).
 3. Open Skydive, choose your AirPods as the Mac's sound output and turn on **AirPods controls**.
 4. Double-squeeze either AirPod and wait for the rising chime before you speak. Squeeze once to stop.
 
@@ -34,7 +35,7 @@ Control Skydive on your Mac from your AirPods. Squeeze twice to start talking. S
 
 Releases, once published, are not notarized by Apple. macOS blocks the first launch: click **Done**, then open **System Settings → Privacy & Security**, click **Open Anyway** next to the DiveKey message and confirm with your password. After that, DiveKey updates itself. [Install a published build](docs/DISTRIBUTION.md#install-a-published-build) has every step, including the checksum.
 
-The [guide](docs/GUIDE.md) covers AirPods controls, every setting and troubleshooting. The [findings log](docs/FINDINGS.md) records what hardware tests showed about AirPods, macOS and Skydive.
+The [guide](docs/GUIDE.md) covers [permissions](docs/GUIDE.md#permissions), AirPods controls, every setting and troubleshooting. The [findings log](docs/FINDINGS.md) records what hardware tests showed about AirPods, macOS and Skydive.
 
 ## Good to know
 
@@ -56,7 +57,7 @@ You need a Mac with a recent Xcode toolchain. The first build downloads [Sparkle
 ./build.sh    # builds build/DiveKey.app with an ad hoc signature
 ```
 
-The build also writes debug symbols to `build/DiveKey.app.dSYM`. It is not notarized. A rebuild or move can require allowing Accessibility for the new copy again. Set `SIGN_IDENTITY` to use your own signing identity.
+The build also writes debug symbols to `build/DiveKey.app.dSYM`. It is not notarized. A rebuild or move can require allowing Accessibility for the new copy again. See [If DiveKey still says Accessibility needed](docs/GUIDE.md#stale-accessibility). Set `SIGN_IDENTITY` to use your own signing identity.
 
 Two optional diagnostics build with `./build-stem-probe.sh` ([AirPods probe](Tools/StemProbe/README.md)) and `./build-progress-probe.sh` ([Skydive probe](Tools/ProgressProbe/README.md)). Release packaging is described in [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md).
 

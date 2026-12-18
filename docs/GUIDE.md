@@ -5,13 +5,45 @@ Setup, every control and the limits of each feature. For a short overview and bu
 ## Start here
 
 1. Launch DiveKey.app. Keep the window open or minimized to bring it back with **⌘Tab**. Closing the last window returns DiveKey to the menu bar and removes it from the Dock and app switcher. Click the **D** in the menu bar to reopen Controls. When DiveKey is active you can also use **⌘,** for settings and **⌘Q** to quit. **Open DiveKey at login** is optional and uses the app in its current location.
-2. Complete any first-run setup in Skydive. Opening Skydive itself can start voice automatically, so check the waveform before continuing. Click **Enable Accessibility…** to let DiveKey operate the Mac interface, then enable DiveKey in System Settings → Privacy & Security → Device Control and Data Access (or Accessibility). Return to DiveKey and click **Diagnostics → Check Skydive**. A rebuild or move can require authorizing the new app again. Updates through **Check for Updates…** keep the grant.
+2. Complete any first-run setup in Skydive, including the permissions ChatGPT asks for. Opening Skydive itself can start voice automatically, so check the waveform before continuing. Then [turn on Accessibility](#turn-on-accessibility) for DiveKey. [Permissions](#permissions) lists everything else DiveKey can ask for.
 3. In **Settings**, click **Preview** to hear the soft tap, the rising ready chime, the falling stop chime and the one-minute beep.
 4. In a quiet room with nothing sensitive visible, keep **AirPods controls** off and click **Diagnostics → Test voice (2 s)**. This asks Skydive to start voice and stop it two seconds after voice mode is detected. During this test, Skydive can see the screen, hear speech and act. Watch its actual microphone indicator. If the indicator remains active, use **Session → Stop Voice** in Skydive. Never assume hiding the overlay turns the mic off.
 5. With Skydive open and AirPods as the Mac's sound output, open **Controls**, choose a **Gesture** and turn on **AirPods controls**. Double-squeeze either AirPod, wait for the rising chime, then speak. Squeeze once to stop. If the falling chime is missing, check the panel and use **Stop Voice** if Skydive is still listening.
 6. Choose a shortcut pair in **Settings → Shortcuts**, or keep **Automatic**. The usual shortcuts are **Control–Option–V** (hold to talk) and **Control–Option–D** (start and stop). The window shows the pair actually registered. Automatic tries another pair if one is taken. Selecting a specific unavailable pair leaves your working pair intact. **Start Voice** and both shortcuts also work while AirPods controls are on. A squeeze still stops a session you started that way.
 
 **Dry run** in **Diagnostics → Advanced** is for testing. Squeezes, shortcuts and buttons play the chimes but never touch Skydive or the microphone. A dry-run session ends after 15 seconds with three descending notes. With Dry run on, the **AirPods controls** switch turns the controls on for ten minutes. Dry run turns off when DiveKey quits and blocks the real voice test. **Double nod to stop (experimental)**, also in Advanced, reads motion only during voice or a dry run. Hold steady until the panel reports motion ready, then make two distinct nods, returning to neutral each time. Try it in a dry run first so you can respond to the Motion & Fitness prompt with the mic off.
+
+## Permissions
+
+DiveKey needs one permission for live use, Accessibility. The rest are optional or apply only to downloaded releases. All of them live in **System Settings**.
+
+| What | What it's for | Where to turn it on |
+| --- | --- | --- |
+| **Open Anyway**, downloaded releases only | Releases aren't notarized, so macOS blocks the first launch. Builds from source skip this. | **Privacy & Security → Security**. See [Install a published build](DISTRIBUTION.md#install-a-published-build). |
+| **Accessibility**, required for live use | Choosing Start Voice and Stop Voice in Skydive's Session menu and reading whether voice is on | **Privacy & Security → Device Control and Data Access** on macOS 27, **Accessibility** on macOS 26. See [Turn on Accessibility](#turn-on-accessibility). |
+| **An administrator account**, for AirPods controls | Reading the live system log to take media controls back, match single squeezes, catch a mute press and time the start chime | **Users & Groups**. See [On a standard account](#on-a-standard-account). |
+| **Motion & Fitness**, optional | **Double nod to stop** reads AirPods motion during voice or a dry run | macOS asks the first time. To change it later, **Privacy & Security → Motion & Fitness**. |
+| **Login Items**, optional | **Settings → Open DiveKey at login** | **General → Login Items & Extensions**. DiveKey opens this page if macOS wants your approval. |
+
+DiveKey never asks for the microphone, screen recording, input monitoring, Bluetooth, automation or notifications. Its keyboard shortcuts use the standard macOS hot key service, which needs no permission. Skydive hears you and sees the screen through ChatGPT's own permissions, which ChatGPT asks for during its setup. DiveKey can't grant or check those. If Skydive can't hear you, look in **Privacy & Security → Microphone** for ChatGPT, not DiveKey.
+
+### Turn on Accessibility
+
+1. Open DiveKey and click **Enable Accessibility…**. DiveKey opens the right page of System Settings. macOS may also show its own request. Its **Open System Settings** button leads to the same page.
+2. Turn on **DiveKey** in the list. Confirm with your password or Touch ID if macOS asks.
+3. Come back to DiveKey. Within a few seconds **Start Voice** replaces **Enable Accessibility…**, **Diagnostics** shows Accessibility **Allowed** and DiveKey checks Skydive. DiveKey watches for the change for two minutes after your click. After that, clicking its window checks again.
+
+<a id="stale-accessibility"></a>**If DiveKey still says Accessibility needed** while its switch in System Settings is on, macOS is holding the grant for an older copy of the app. This happens after a rebuild from source and can happen after moving the app. Select DiveKey in the list, click **−** to remove it, then click **Enable Accessibility…** again and turn on the new entry. You can also reset only DiveKey's entry in Terminal, then start over from step 1:
+
+```sh
+tccutil reset Accessibility app.divekey.DiveKey
+```
+
+Updates through **Check for Updates…** keep the grant, because every release is signed with the same certificate. A future switch to an Apple-notarized release will ask once more. Accessibility lets an app control other apps. DiveKey uses it only for Skydive's voice and task commands, described in [What the controls do](#what-the-controls-do). Review the source before granting it. You can turn it off in the same list at any time. Stop voice first, because DiveKey can't stop Skydive without it.
+
+### On a standard account
+
+AirPods controls read the live system log, and macOS lets only administrators read it. We haven't tested a standard account yet. Expect **Media monitoring unavailable · AirPods controls off** when you turn on AirPods controls. **Start Voice**, **Stop Voice** and the keyboard shortcuts still work. **Diagnostics → Advanced → AirPods controls without auto-reclaim** with the double squeeze doesn't need the log. Without the log a mute press can't stop voice, so squeeze once or click **Stop Voice**, and the start chime waits a fixed time instead of the Bluetooth event. DiveKey never asks for administrator rights.
 
 ## The window
 
@@ -132,7 +164,7 @@ Single squeeze mode is opt-in. A Pause or Play/Pause without a matching Bluetoot
 
 ## Privacy and limitations
 
-DiveKey has no microphone permission request, audio input stream, telemetry or speech recognition. Skydive itself processes the live microphone and screen. Accessibility grants broad control over apps. Review the source before granting access.
+DiveKey has no microphone permission request, audio input stream, telemetry or speech recognition. Skydive itself processes the live microphone and screen. Accessibility grants broad control over apps. Review the source before granting access. [Permissions](#permissions) lists what DiveKey asks for and why.
 
 **Updates** use [Sparkle](https://sparkle-project.org). Released builds ask on the second launch whether to check automatically, then check about once a day. Each check is a plain web request to the project's GitHub Releases for a signed feed, which tells GitHub your IP address and the DiveKey version. Sparkle's system profile reporting stays off. DiveKey installs only updates signed with the project's key. A build without that key in `Info.plist`, such as a build from source, never checks.
 
@@ -144,7 +176,7 @@ DiveKey has no microphone permission request, audio input stream, telemetry or s
 
 **Lower other audio** uses the undocumented Core Audio function `AudioDeviceDuck` if available. Over 0.2 seconds, DiveKey requests a gain of about 0.707 for Light (−3 dB), 0.5 for Medium (−6 dB) or 0.25 for Strong (−12 dB). The actual reduction can vary by audio route. DiveKey uses the same strength when media audio returns after a call and restores audio in 24 equal dB steps, ending with a release on the original output. A new session can take over an unfinished fade. Turning off the controls, output loss, errors and quitting bypass the scheduled steps and request release immediately. It never writes the system or player volume, reads playback samples or selects a particular app. Support may change between macOS versions. See [Chromium’s declaration and release call](https://chromium.googlesource.com/chromium/src/+/lkgr/media/audio/apple/audio_low_latency_input.cc#51) and [MrAutoDuck’s explanation of client-specific gain](https://github.com/Sanforing/MrAutoDuck/blob/main/Sources/MrAutoDuck/Audio/SystemDuck.swift).
 
-While AirPods controls are on, DiveKey runs a filtered `/usr/bin/log stream` only during confirmed voice, including the two-second test. It looks for `bluetoothd` reporting `Received Software Mute (control cmd 0x27)`. The reader discards raw entries, which may contain device details. It accepts only fresh records from the current session and closes on a match or when monitoring ends. No log archive is read. The signal is undocumented, can come from another Bluetooth accessory and may require an administrator account. DiveKey never requests elevation. The fallback sends only Stop Voice. It cannot start voice, toggle system mute, or cancel a task. This approach was informed by [MeetPods](https://github.com/vinimlo/meetpods/blob/main/AGENTS.md#16-input-mute-state-sync-and-echo-filter-macos-27) and [QuickVoice](https://github.com/foogooooooo/airpods-dictation).
+While AirPods controls are on, DiveKey runs a filtered `/usr/bin/log stream` only during confirmed voice, including the two-second test. It looks for `bluetoothd` reporting `Received Software Mute (control cmd 0x27)`. The reader discards raw entries, which may contain device details. It accepts only fresh records from the current session and closes on a match or when monitoring ends. No log archive is read. The signal is undocumented, can come from another Bluetooth accessory and needs an [administrator account](#on-a-standard-account). DiveKey never requests elevation. The fallback sends only Stop Voice. It cannot start voice, toggle system mute, or cancel a task. This approach was informed by [MeetPods](https://github.com/vinimlo/meetpods/blob/main/AGENTS.md#16-input-mute-state-sync-and-echo-filter-macos-27) and [QuickVoice](https://github.com/foogooooooo/airpods-dictation).
 
 Standard idle mode has no recurring polling or audio stream. An unavailable menu at an idle status check gets one retry. After a stop, the app checks at 2, 6 and 15 seconds and warns if it observes voice on again. It does not take over another session. AirPods controls maintain a silent output stream to compete for Now Playing. It costs power and may interfere with music. With separate gestures, a Next command from a keyboard or Control Center can also trigger voice. In this mode Play, Pause and Play/Pause are stop-only. Automatic resume or removing an earbud can end voice early. macOS may route stem clicks to the recording app after the mic opens. The optional motion fallback is a heuristic. Keep the keyboard or onscreen Stop Voice button available. A lost output route turns the controls off and requests a stop. With **Turn controls back on when AirPods return**, DiveKey uses Core Audio change notifications and a few brief checks around each change. While waiting, it releases the silent player and its media and squeeze monitors. Paused AirPods controls work the same way. It inspects Skydive only after a wake or unlock, an output change, Skydive opening or coming to the front, a status check or the end of a session, plus at most six retries over two minutes while Skydive loads.
 
@@ -192,6 +224,7 @@ Open **Diagnostics → Event log…** to inspect up to 120 recent events with se
 | AirPods returned | DiveKey requested Now Playing. Wait a second before squeezing. |
 | Hands-free paused or Hands-free rearm waiting | Sleep, lock or a restart released AirPods controls. The controls come back once AirPods are the output and Skydive is open and quiet. Turn off **AirPods controls** to keep them off. |
 | AirPods controls rearmed | Paused AirPods controls came back. The event names what let it. Wait a second before squeezing. |
+| Media monitoring unavailable | The live system log stopped, so automatic reclaim turned the controls off. On a [standard account](#on-a-standard-account) it never starts. |
 | Route lost, player off or safety stop | Check output selection and turn the controls back on after confirming voice is off. An active player alone cannot prove ownership of media commands. |
 | Motion ready or Double nod | Motion calibrated or a stop gesture was recognized. Turn on Double nod to stop and try it in a dry run first. |
 
