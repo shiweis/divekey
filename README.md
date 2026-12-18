@@ -8,7 +8,7 @@ Control Skydive on your Mac from your AirPods or other Bluetooth headphones. Squ
 
 [Skydive](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac) is the part of ChatGPT for Mac that carries out tasks in your apps by voice or typing. DiveKey is a free, open-source menu bar app that puts its voice controls on your AirPods. It is an independent project with no affiliation to OpenAI or Apple.
 
-**Status: early preview · 0.1.28.** There is no download yet. You can [build it from source](#build-and-test). The AirPods features are experimental. DiveKey works with AirPods and other Bluetooth headphones with a play/pause button. So far it has been tested only on AirPods Pro 2. Other models should work the same way but haven’t been confirmed yet. See [Tested devices](docs/GUIDE.md#tested-devices).
+**Status: early preview · 0.2.0.** [Download the latest release](https://github.com/shiweis/divekey/releases/latest) for Apple silicon Macs with macOS 26 or later, or [build it from source](#build-and-test). The AirPods features are experimental. DiveKey works with AirPods and other Bluetooth headphones with a play/pause button. So far it has been tested only on AirPods Pro 2. Other models should work the same way but haven’t been confirmed yet. See [Tested devices](docs/GUIDE.md#tested-devices).
 
 ## What it does
 
@@ -39,14 +39,14 @@ The badge beside Skydive’s floating panel. A green **D** means AirPods control
 
 ## Quick start
 
-1. [Build](#build-and-test) and open DiveKey. Click the **D** in the menu bar to open its window.
+1. [Download DiveKey](https://github.com/shiweis/divekey/releases/latest), unzip it, move **DiveKey.app** to **Applications** and open it. The first time, macOS asks you to allow it, as described below. Click the **D** in the menu bar to open its window.
 2. Click **Enable Accessibility…** and turn on DiveKey in **System Settings → Privacy & Security**. If DiveKey still says Accessibility needed after a rebuild, [remove the old entry](docs/GUIDE.md#stale-accessibility).
 3. Open Skydive, choose your AirPods or other Bluetooth headphones as the Mac's sound output and turn on **AirPods controls**. The app calls them AirPods controls whatever headphones you use.
 4. Squeeze either AirPod once and wait for the rising chime before you speak. Squeeze once more to stop.
 
 **Start Voice** and the keyboard shortcuts work too, with or without AirPods. To try the gestures without touching Skydive, turn on **Dry run** in **Diagnostics → Advanced**.
 
-Releases, once published, are not notarized by Apple. macOS blocks the first launch: click **Done**, then open **System Settings → Privacy & Security**, click **Open Anyway** next to the DiveKey message and confirm with your password. If macOS asks once more, click **Open**. After that, DiveKey updates itself. [Install a published build](docs/DISTRIBUTION.md#install-a-published-build) has every step, including the checksum.
+Releases are not notarized by Apple. macOS blocks the first launch: click **Done**, then open **System Settings → Privacy & Security**, click **Open Anyway** next to the DiveKey message and confirm with your password. If macOS asks once more, click **Open**. After that, DiveKey updates itself. [Install a published build](docs/DISTRIBUTION.md#install-a-published-build) has every step, including the checksum.
 
 The [guide](docs/GUIDE.md) covers [permissions](docs/GUIDE.md#permissions), AirPods controls, every setting and troubleshooting. The [findings log](docs/FINDINGS.md) records what hardware tests showed about AirPods, macOS and Skydive.
 
