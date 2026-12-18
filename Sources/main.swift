@@ -171,8 +171,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func airPodsConnected() {
         guard c.offersControls else { return }
         c.record("AirPods connected · Asked about AirPods controls")
-        prompt.show(below: item) { [weak self] answer in self?.answerPrompt(answer) }
+        prompt.show(below: promptAnchor) { [weak self] answer in self?.answerPrompt(answer) }
     }
+    /// Where the prompt appears: under the menu bar icon while it's visible,
+    /// otherwise in the top right corner.
+    private var promptAnchor: NSRect? { AirPodsPrompt.visibleFrame(of: item) }
     private func answerPrompt(_ answer: AirPodsPrompt.Answer) {
         switch answer {
         case .turnOn:

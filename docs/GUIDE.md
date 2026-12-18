@@ -80,7 +80,7 @@ Choose **Controls → Gesture** while AirPods controls are off. Both gestures ta
 
 While AirPods controls are on, a mute press on the AirPods also stops voice. See [Mute press](#mute-press) for what it needs.
 
-<a id="when-airpods-connect"></a>**When AirPods connect.** If AirPods become the Mac’s sound output while AirPods controls are off, DiveKey asks under the menu bar icon: **AirPods connected. Turn on AirPods controls?** It never turns them on without asking, because a squeeze meant for your music would then start voice. The prompt doesn’t take focus from the app you’re using.
+<a id="when-airpods-connect"></a>**When AirPods connect.** If AirPods become the Mac’s sound output while AirPods controls are off, DiveKey asks: **AirPods connected. Turn on AirPods controls?** The prompt appears under the **D** in the menu bar. When macOS hides the **D**, for example behind the camera notch on a full menu bar, it appears in the top right corner of the screen instead, where notifications show. It never turns them on without asking, because a squeeze meant for your music would then start voice. The prompt doesn’t take focus from the app you’re using.
 
 - **Turn on** turns on the **AirPods controls** switch. They come on once AirPods have been the output for a second, Skydive is open and an inspection finds voice off, the same checks as [after sleep](#sleep-lock-and-restarts). DiveKey never opens Skydive for this. If Skydive is closed or Accessibility is missing, the DiveKey window opens and names what the controls wait for.
 - **Not now** closes the prompt. DiveKey asks again the next time AirPods connect.
