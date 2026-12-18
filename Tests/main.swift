@@ -611,7 +611,7 @@ test("opt-in single squeeze consumes Pause and Play/Pause without making Play a 
         expect(controls.permitsStart(practice: false, command: event, brief: false) == permitted)
         expect(!controls.permitsStart(practice: true, command: event, brief: false))
     }
-    expect(!controls.permitsStart(practice: false, command: nil, brief: false))
+    expect(controls.permitsStart(practice: false, command: nil, brief: false)) // Buttons and shortcuts
     controls.end()
     expect(!controls.consumes(.pause))
 }
@@ -621,7 +621,8 @@ test("default hands-free starts only on Next and keeps the handoff monitor runni
     expect(!AutoReclaim.arguments(timeout: trial.armSeconds).contains("--timeout"))
     expect(AutoReclaim.arguments(timeout: ExclusiveControls().armSeconds).contains("605"))
     expect(!trial.permitsStart(practice: true, command: .next, brief: false))
-    expect(!trial.permitsStart(practice: false, command: nil, brief: false))
+    expect(trial.permitsStart(practice: false, command: nil, brief: false))
+    expect(!trial.permitsStart(practice: false, command: nil, brief: true))
     expect(!trial.permitsStart(practice: false, command: .next, brief: true))
     expect(trial.permitsStart(practice: false, command: .next, brief: false))
     expect(!trial.consumes(.pause))

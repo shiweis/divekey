@@ -297,6 +297,7 @@ func scenario(_ name: String, mode: StemMode = .separate, dimCycles: Int = 0,
     c.setup()
     if microphone != nil { c.stems.airPodsInputSelected = true }
     c.lowerAudio = true
+    c.dimmingStrength = .strong // The tests use the deepest level.
     c.setTest(false)
     c.setMotion(true)
     c.bluetoothStop = true
@@ -531,16 +532,13 @@ for cancel in [false, true] {
 
 scenario("three sessions use the same arm across mute, Pause and external stop", dimCycles: 3) { c in
     let original = c.stems.controls
-    c.keys.onToggle?()
-    c.keys.onHold?(true)
-    c.keys.onHold?(false)
-    c.start("Button")
     c.start("Voice test", briefTest: true)
     for command: StemCommand in [.play, .pause, .playPause, .stop] { c.stems.deliver(command) }
     expect(!c.hasSession && c.handsFree && Sky.presses.isEmpty)
-    c.keys.onHold?(true)
     startListening(c)
-    c.keys.onHold?(false) // An ignored shortcut must not own the new session.
+    c.keys.onHold?(true) // Ignored during a session.
+    c.keys.onHold?(false) // An ignored shortcut must not own the session.
+    expect(c.phase == .live)
     let lateMute = BluetoothMute.press
     let lateFailure = BluetoothMute.failed
     let lateAccessory = AccessoryMute.shared.press
@@ -569,6 +567,33 @@ scenario("three sessions use the same arm across mute, Pause and external stop",
     DispatchQueue.advance(1.5)
     expectArmedIdle(c, original)
     expect(Sky.presses == [true, false, true, false, true])
+    c.toggleExclusive()
+}
+
+scenario("buttons and shortcuts start voice while AirPods controls are on", dimCycles: 3) { c in
+    let original = c.stems.controls
+    c.start("Button")
+    DispatchQueue.advance(0.3)
+    expect(c.phase == .live && Sky.presses == [true] && c.stems.controls?.consumes(.pause) == true)
+    c.stems.deliver(.pause) // A squeeze still stops it.
+    expectStopped(c)
+    expectArmedIdle(c, original)
+    DispatchQueue.advance(0.6)
+    c.keys.onToggle?()
+    DispatchQueue.advance(0.3)
+    expect(c.phase == .live && Sky.presses == [true, false, true])
+    c.keys.onToggle?()
+    DispatchQueue.advance(1)
+    expect(!c.hasSession && Sky.presses == [true, false, true, false])
+    expectArmedIdle(c, original)
+    DispatchQueue.advance(0.6)
+    c.keys.onHold?(true)
+    DispatchQueue.advance(0.3)
+    expect(c.phase == .live)
+    c.keys.onHold?(false)
+    DispatchQueue.advance(1)
+    expect(!c.hasSession && Sky.presses == [true, false, true, false, true, false])
+    expectArmedIdle(c, original)
     c.toggleExclusive()
 }
 
@@ -1161,7 +1186,7 @@ scenario("AirPods return with Skydive closed cancels hands-free calmly") { c in
     StemInput.select(1)
     DispatchQueue.advance(3)
     expect(!c.stems.isArmed && !c.waitingForAirPods && Sky.presses.isEmpty)
-    expect(c.idleStatus == .closed && c.armIssue == "Skydive closed · Open it and rearm.")
+    expect(c.idleStatus == .closed && c.armIssue == "Skydive closed · Open it, then turn AirPods controls back on.")
     expect(panel(c).kind == .idle && panel(c).title == "Skydive closed")
 }
 
@@ -1658,6 +1683,7 @@ do {
     c.stems.deliver(.pause)
     expect(gains.isEmpty && !c.hasSession)
     c.lowerAudio = true
+    c.dimmingStrength = .strong // The tests use the deepest level.
     DispatchQueue.advance(1.1)
     c.stems.deliver(.next)
     expect(gains == [0.25])
@@ -1769,6 +1795,7 @@ for path in ["dimmed", "undimmed", "unavailable", "Mac mic", "Bluetooth stop", "
         var sounds = [String]()
         c.sound = { sounds.append($0); return 0.365 }
         c.lowerAudio = dim
+        c.dimmingStrength = .strong // The tests use the deepest level.
         c.stems.airPodsInputSelected = true
         Sky.activeReading.indicator = "Connecting"
         c.stems.squeezePress()
@@ -1969,7 +1996,7 @@ do {
         return 0
     }, microphone: TestMicrophone())
     c.setup()
-    expect(c.dimmingStrength == .strong)
+    expect(c.dimmingStrength == .medium)
     c.lowerAudio = true
     c.dimmingStrength = .medium
     c.bluetoothStop = true
@@ -2046,6 +2073,7 @@ for soundEnabled in [false, true] {
     }, microphone: TestMicrophone())
     c.setup()
     c.lowerAudio = true
+    c.dimmingStrength = .strong // The tests use the deepest level.
     c.useMacMicrophone = true
     c.stems.airPodsInputSelected = true
     c.bluetoothStop = true
@@ -2127,6 +2155,7 @@ do {
     c.arm(true)
     c.stems.airPodsInputSelected = true
     c.lowerAudio = true
+    c.dimmingStrength = .strong // The tests use the deepest level.
     c.start("Practice")
     DispatchQueue.advance(0.21)
     expect(events == ["lower"])
@@ -2177,6 +2206,7 @@ for failure in [false, true] {
     c.setup()
     c.arm(true)
     c.lowerAudio = true
+    c.dimmingStrength = .strong // The tests use the deepest level.
     c.start("Practice")
     c.stop("Practice")
     DispatchQueue.advance(0.1)
