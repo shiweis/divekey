@@ -1,15 +1,20 @@
 import AppKit
 
-/// One 18-point drawing for the menu bar and the app icon. The three
-/// rounded waveform bars become cutouts when the stem controls are armed.
+/// One 18-point drawing for the menu bar, the window and the app icon. The
+/// three rounded waveform bars become cutouts when AirPods controls are on.
 enum DiveKeyIcon {
     static let idle = template(filled: false)
     static let armed = template(filled: true)
+    // The window's status icon, tinted by its image view.
+    static let largeIdle = template(filled: false, size: 40)
+    static let largeArmed = template(filled: true, size: 40)
 
-    private static func template(filled: Bool) -> NSImage {
-        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
+    private static func template(filled: Bool, size: CGFloat = 18) -> NSImage {
+        let image = NSImage(size: NSSize(width: size, height: size), flipped: false) { _ in
             NSColor.black.setFill()
-            mark(filled: filled).fill()
+            let path = mark(filled: filled)
+            path.transform(using: AffineTransform(scale: size / 18))
+            path.fill()
             return true
         }
         image.isTemplate = true

@@ -53,9 +53,14 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.isReleasedWhenClosed = false
         panel.delegate = self
         panel.contentView = ui
+        // Defaults for a first launch. Saved choices always win.
+        prefs.register(defaults: ["lowerAudio": true, "resumeOnReturn": true,
+                                  "dimmingStrength": DimmingStrength.medium.rawValue])
+        prefs.removeObject(forKey: "live") // Dry run is never remembered.
         let mode = StemMode(rawValue: prefs.string(forKey: "stemMode") ?? "") ?? .separate
         c.setStemMode(mode)
         c.resumeOnReturn = prefs.bool(forKey: "resumeOnReturn")
+        c.lowerAudio = prefs.bool(forKey: "lowerAudio")
         if let choice = prefs.string(forKey: "dimmingStrength").flatMap(DimmingStrength.init(rawValue:)) {
             c.dimmingStrength = choice
         }
@@ -83,7 +88,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let preset = ShortcutPreset(rawValue: prefs.string(forKey: "shortcutPreset") ?? ""), preset != .automatic {
             chooseShortcuts(preset)
         }
-        c.setTest(!prefs.bool(forKey:"live") || !c.trusted)
+        c.setTest(false)
         if prefs.bool(forKey: "keepHandsFree") { c.restoreHandsFree() }
         let nc = NSWorkspace.shared.notificationCenter
         for (begin, end) in pauseEvents.values {
@@ -256,9 +261,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ui.render(c, item: item)
     }
     @objc func setPractice() {
-        if ui.dry.state == .off && !c.trusted { ui.dry.state = .on; permission(); return }
         c.setTest(ui.dry.state == .on)
-        prefs.set(!c.testOnly,forKey:"live")
     }
     @objc func setShortcuts() {
         let i = ui.presets.indexOfSelectedItem
@@ -280,11 +283,6 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard !c.hasSession, StemMode.allCases.indices.contains(index) else { render(); return }
         c.setStemMode(StemMode.allCases[index])
         prefs.set(c.stemMode.rawValue,forKey:"stemMode")
-    }
-    @objc func previewReminder() {
-        guard !c.hasSession else { return }
-        previewID += 1
-        cues.play("Reminder")
     }
     @objc func sounds() { prefs.set(ui.sound.state == .off,forKey:"silent"); render() }
     @objc func setTaskLimit() {
@@ -315,7 +313,15 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         prefs.set(c.resumeOnReturn, forKey: "resumeOnReturn")
         refresh()
     }
-    @objc func toggleExclusive() {
+    @objc func toggleAirPods() {
+        if c.stems.isArmed && !c.exclusive {
+            c.arm(false) // Basic controls from Diagnostics.
+            refresh()
+            return
+        }
+        toggleExclusive()
+    }
+    func toggleExclusive() {
         if !c.waitingForAirPods && !c.rearmPending && !c.exclusive && !c.testOnly && (Sky.running == nil || c.externalVoice) {
             inspect()
             return
@@ -327,6 +333,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func setLowerAudio() {
         if !c.hasSession {
             c.lowerAudio = ui.lowerAudio.state == .on
+            prefs.set(c.lowerAudio, forKey: "lowerAudio")
             if !c.lowerAudio { c.restoreAudio() }
         }
         render()
@@ -337,10 +344,6 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             c.dimmingStrength = DimmingStrength.allCases[index]
             prefs.set(c.dimmingStrength.rawValue, forKey: "dimmingStrength")
         }
-        render()
-    }
-    @objc func setBluetoothStop() {
-        if !c.hasSession && !c.exclusive && !c.waitingForAirPods { c.bluetoothStop = ui.bluetoothStop.state == .on }
         render()
     }
     @objc func setMacMicrophone() {
@@ -417,7 +420,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         previewID += 1
         let id = previewID
         cues.play("Accepted")
-        for (delay, name) in [(0.65, "Tink"), (1.75, "Pop")] {
+        for (delay, name) in [(0.65, "Tink"), (1.75, "Pop"), (2.85, "Reminder")] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 guard let self, self.previewID == id, !self.c.hasSession else { return }
                 self.cues.play(name)

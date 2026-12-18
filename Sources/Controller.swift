@@ -112,7 +112,8 @@ final class Controller {
     static let closedConfirmation = 1.0
     private var closedSince: Double?
     private(set) var micUnverified = false
-    var bluetoothStop = false {
+    // A mute press on the AirPods stops voice. AirPods controls require it.
+    var bluetoothStop = true {
         didSet { if !bluetoothStop { keepHandsFree = false } } // Hands-free requires it.
     }
     private let bluetooth = BluetoothMute()
@@ -433,7 +434,7 @@ final class Controller {
     func toggleExclusive() {
         if rearmPending {
             keepHandsFree = false
-            action = "Hands-free stays off"
+            action = "AirPods controls stay off"
             trace("Hands-free rearm canceled")
             update()
             return
@@ -538,7 +539,7 @@ final class Controller {
               previous == nil || (canArmExclusive && previous?.live == !testOnly && previous?.mode == stemMode),
               previous?.live != true || Sky.running != nil,
               (previous?.practiceDeadline ?? .infinity) > now else {
-            lost("Check controls before rearming.", issue: true)
+            lost("AirPods are back, but the controls couldn’t turn back on. Turn them on again.", issue: true)
             return
         }
         pendingReturn = nil
@@ -1234,7 +1235,7 @@ final class Controller {
 
     private func showListening(_ s: Reading) {
         state = s.input == true ? "Listening" : "Voice on"
-        info = handsFree ? "Squeeze once to stop · Hands-free stays armed." :
+        info = handsFree ? "Squeeze once to stop · AirPods controls stay on." :
             (brief ? "Voice test · Stopping in 2 seconds." : "Voice on · Use Stop Voice when you’re done.")
     }
 }

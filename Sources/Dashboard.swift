@@ -1,178 +1,217 @@
 import AppKit
 
-private final class PageView: NSView {
-    override var isFlipped: Bool { true }
-}
-
-/// All pages share one fixed header so the emergency Stop button never moves.
+/// One window with three pages. The header with Start and Stop is shared, so
+/// the emergency Stop button never moves. Pages size to their content and the
+/// window follows the selected page, keeping its top edge in place.
 final class Dashboard: NSView {
-    static let boundsRect = NSRect(x: 0, y: 0, width: 464, height: 467)
+    static let width: CGFloat = 464
+    static let boundsRect = NSRect(x: 0, y: 0, width: width, height: 420)
+    private static let inner = width - 48
     enum Page: Int, CaseIterable { case controls, settings, diagnostics }
     override var isFlipped: Bool { true }
-    private let pages = Page.allCases.map { _ in PageView(frame: NSRect(x: 0, y: 179, width: 464, height: 288)) }
+
+    // Text roles, used the same way on every page.
+    private enum Style { case title, section, body, caption, value }
+
+    private let root = NSStackView()
+    private var pages: [NSView] = []
     private let tabs = NSSegmentedControl(labels: ["Controls", "Settings", "Diagnostics"],
                                          trackingMode: .selectOne, target: nil, action: nil)
     private let icon = NSImageView()
-    private var title, detail, readiness, guidance, shortcuts: NSTextField!
-    private var start, stop, exclusive, access, allow: NSButton!
-    private var shortcutHelp, testHint, stemHint, reminder, permission, result, event, audio, routing, micHint: NSTextField!
-    private var preview, beep, reclaim, trial: NSButton!
-    private var airPods = false
-    private(set) var dry, arm, bluetoothStop, lowerAudio, macMicrophone, nod, sound, login, measureButton: NSButton!
-    private(set) var taskLimit, resumeOnReturn: NSButton!
-    let taskMinutes = NSTextField()
-    let taskStepper = NSStepper()
-    private var taskHint, taskUnits: NSTextField!
-    private(set) var loginNote, perf: NSTextField!
-    let presets = NSPopUpButton(frame: .zero, pullsDown: false)
-    var shortcutError: String?
+    private let title = Dashboard.text("", .title, width: inner - 54)
+    private let detail = Dashboard.text("", .caption, width: inner - 54, lines: 2, reserve: 2)
+    private var start, stop, access, preview, reclaim, trial: NSButton!
+    private var airPodsSelected = false
+
+    // Controls
+    let airPods = NSSwitch()
+    private let airPodsState = Dashboard.text("", .caption)
     let gestures = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let guidance = Dashboard.text("", .caption, width: inner, lines: 3, reserve: 2)
+    private let shortcuts = Dashboard.text("", .caption, width: inner, lines: 2)
+
+    // Settings
+    private static let field = inner - 100
+    private(set) var lowerAudio, macMicrophone, resumeOnReturn, sound, login, taskLimit: NSButton!
     let dimmingStrength = NSSegmentedControl(labels: DimmingStrength.allCases.map { $0.title },
                                              trackingMode: .selectOne, target: nil, action: nil)
+    private let micHint = Dashboard.text("", .caption, width: field - 20, lines: 3)
+    private let reminder = Dashboard.text("", .caption, width: field - 20, lines: 3)
+    let presets = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let shortcutHelp = Dashboard.text("", .caption, width: field, lines: 2)
+    var shortcutError: String?
+    let taskMinutes = NSTextField()
+    let taskStepper = NSStepper()
+    private let taskUnits = Dashboard.text("min", .body)
+    private let taskHint = Dashboard.text("", .caption, width: field - 20, lines: 2)
+    let loginNote = Dashboard.text("", .caption, width: field - 20, lines: 2)
+
+    // Diagnostics
+    private static let value = inner - 110
+    private let permission = Dashboard.text("", .value)
+    private let result = Dashboard.text("", .value, width: value, lines: 3)
+    private let output = Dashboard.text("", .value, width: value)
+    private let input = Dashboard.text("", .value, width: value)
+    private let routing = Dashboard.text("", .value, width: value, lines: 2)
+    private let event = Dashboard.text("", .value, width: value, lines: 2)
+    private let testHint = Dashboard.text("", .caption, width: inner, lines: 2)
+    private(set) var dry, arm, nod, measureButton: NSButton!
+    private let stemHint = Dashboard.text("", .caption, width: inner - 20, lines: 3)
+    let perf = Dashboard.text("Samples DiveKey for ten seconds.", .caption, width: inner)
 
     func configure(_ app: App) {
-        var host: NSView = self
-        @discardableResult
-        func label(_ text: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat = 416, _ h: CGFloat = 19,
-                   size: CGFloat = 13, weight: NSFont.Weight = .regular, lines: Int = 1) -> NSTextField {
-            let field = NSTextField(labelWithString: text)
-            field.frame = NSRect(x: x, y: y, width: w, height: h)
-            field.font = .systemFont(ofSize: size, weight: weight)
-            field.textColor = weight == .regular ? .secondaryLabelColor : .labelColor
-            field.maximumNumberOfLines = lines
-            field.lineBreakMode = lines > 1 ? .byWordWrapping : .byTruncatingTail
-            host.addSubview(field)
-            return field
-        }
-        @discardableResult
-        func button(_ text: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ action: Selector,
-                    check: Bool = false, large: Bool = false) -> NSButton {
-            let b = check ? NSButton(checkboxWithTitle: text, target: app, action: action) :
-                NSButton(title: text, target: app, action: action)
+        func push(_ text: String, _ action: Selector, large: Bool = false) -> NSButton {
+            let b = NSButton(title: text, target: app, action: action)
             b.controlSize = large ? .large : .regular
-            b.frame = NSRect(x: x, y: y, width: w, height: check ? 24 : (large ? 39 : 32))
-            host.addSubview(b)
             return b
         }
-        func rule(_ y: CGFloat) {
-            let bar = NSBox(frame: NSRect(x: 24, y: y, width: 416, height: 1))
-            bar.boxType = .separator
-            host.addSubview(bar)
+        func check(_ text: String, _ action: Selector) -> NSButton {
+            NSButton(checkboxWithTitle: text, target: app, action: action)
         }
 
-        icon.frame = NSRect(x: 22, y: 17, width: 45, height: 54)
-        icon.symbolConfiguration = .init(pointSize: 31, weight: .medium)
-        addSubview(icon)
-        title = label("", 80, 11, 225, 32, size: 22, weight: .semibold)
-        dry = button("Practice only", 320, 14, 127, #selector(App.setPractice), check: true)
-        dry.toolTip = "Try buttons, keyboard shortcuts and squeezes for 15 seconds. DiveKey sends no voice commands."
-        detail = label("", 81, 44, 360, 39, lines: 2)
-        start = button("Start Voice", 18, 86, 211, #selector(App.begin), large: true)
-        stop = button("Stop Voice", 235, 86, 211, #selector(App.end), large: true)
-        access = button("Enable Accessibility…", 18, 86, 211, #selector(App.permission), large: true)
-        tabs.frame = NSRect(x: 20, y: 138, width: 424, height: 30)
+        // Header
+        icon.imageScaling = .scaleProportionallyUpOrDown
+        icon.symbolConfiguration = .init(pointSize: 30, weight: .medium)
+        Self.size(icon, 40, 40)
+        let top = Self.row([icon, Self.column([title, detail], spacing: 3)], spacing: 14, align: .top)
+        start = push("Start Voice", #selector(App.begin), large: true)
+        access = push("Enable Accessibility…", #selector(App.permission), large: true)
+        access.bezelColor = .controlAccentColor
+        stop = push("Stop Voice", #selector(App.end), large: true)
+        let buttons = Self.row([start, access, stop], spacing: 12)
+        buttons.distribution = .fillEqually
+        Self.size(buttons, Self.inner)
         tabs.segmentDistribution = .fillEqually
         tabs.target = self
         tabs.action = #selector(changePage)
         tabs.setAccessibilityLabel("DiveKey pages")
-        addSubview(tabs)
-        for page in pages { addSubview(page) }
+        Self.size(tabs, Self.inner)
 
-        host = pages[Page.controls.rawValue]
-        readiness = label("", 24, 12, 228, 24, size: 16, weight: .semibold)
-        exclusive = button("", 257, 6, 189, #selector(App.toggleExclusive))
-        label("AirPods gesture", 24, 47, 130, 22, weight: .medium)
-        gestures.frame = NSRect(x: 153, y: 40, width: 293, height: 32)
+        // Controls
+        airPods.target = app
+        airPods.action = #selector(App.toggleAirPods)
+        airPods.setAccessibilityLabel("AirPods controls")
         gestures.addItems(withTitles: StemMode.allCases.map { $0.title })
-        gestures.setAccessibilityLabel("AirPods gesture")
+        gestures.setAccessibilityLabel("Squeeze gesture")
         gestures.target = app
         gestures.action = #selector(App.setGestures)
-        host.addSubview(gestures)
-        guidance = label("", 24, 72, 416, 35, lines: 2)
-        rule(109)
-        resumeOnReturn = button("Resume on return", 22, 117, 175, #selector(App.setResumeOnReturn), check: true)
-        resumeOnReturn.toolTip = "Resume armed controls when the same AirPods return. Voice stays off until a new start command. Lock or sleep ends the wait, but hands-free still rearms afterwards."
-        label("Restore controls when the same AirPods return to this Mac.", 201, 113, 239, 32, size: 12, lines: 2)
-        bluetoothStop = button("Stop on mute press", 22, 151, 175, #selector(App.setBluetoothStop), check: true)
-        bluetoothStop.toolTip = "Required for hands-free. Uses filtered Bluetooth logs only while voice is active and stem controls are armed. Resets on quit unless hands-free is armed."
-        label("Detect call mute in the Bluetooth log. Required for hands-free.", 201, 147, 239, 32, size: 12, lines: 2)
-        lowerAudio = button("Dim other audio", 22, 185, 175, #selector(App.setLowerAudio), check: true)
-        lowerAudio.toolTip = "Soften music, videos and alerts on the armed AirPods. Fade them back in after you stop. Resets on quit."
-        dimmingStrength.frame = NSRect(x: 198, y: 182, width: 246, height: 30)
+        let controls = Self.column([
+            Self.full(Self.row([Self.column([Self.text("AirPods controls", .section), airPodsState], spacing: 1),
+                                Self.spacer(), airPods])),
+            Self.row([Self.text("Gesture", .body), gestures], spacing: 10),
+            guidance, Self.rule(), shortcuts
+        ], spacing: 10)
+
+        // Settings: the standard macOS form, group labels on the left.
+        lowerAudio = check("Lower other audio while talking", #selector(App.setLowerAudio))
         dimmingStrength.segmentDistribution = .fillEqually
-        dimmingStrength.setAccessibilityLabel("Dimming strength")
-        dimmingStrength.toolTip = "Light keeps more music audible. Strong makes it quietest. DiveKey remembers this choice."
+        dimmingStrength.setAccessibilityLabel("How much to lower other audio")
+        dimmingStrength.toolTip = "Light keeps more of the music. Strong makes it quietest."
         dimmingStrength.target = app
         dimmingStrength.action = #selector(App.setDimmingStrength)
-        host.addSubview(dimmingStrength)
-        macMicrophone = button("Use Mac microphone", 22, 219, 175, #selector(App.setMacMicrophone), check: true)
-        macMicrophone.toolTip = "Keep music smooth on AirPods. Temporarily use the built-in mic for apps that follow the Mac’s default input. Practice leaves it alone."
-        micHint = label("", 201, 215, 239, 32, size: 12, lines: 2)
-        rule(249)
-        shortcuts = label("", 24, 259, 416, 28, size: 12, weight: .medium, lines: 2)
-        allow = button("Enable Accessibility…", 18, 252, 203, #selector(App.permission))
-
-        host = pages[Page.settings.rawValue]
-        label("Keyboard shortcuts", 24, 13, 158, 22, weight: .medium)
-        presets.frame = NSRect(x: 188, y: 6, width: 258, height: 32)
+        Self.size(dimmingStrength, 240)
+        macMicrophone = check("Use the Mac’s microphone", #selector(App.setMacMicrophone))
+        macMicrophone.toolTip = "Switches the Mac’s default input to the built-in microphone for each live session, then switches it back."
+        resumeOnReturn = check("Turn controls back on when AirPods return", #selector(App.setResumeOnReturn))
+        resumeOnReturn.toolTip = "Works when the same AirPods are the Mac’s sound output again. Locking or sleeping the Mac ends the wait."
+        sound = check("Play sounds", #selector(App.sounds))
+        preview = push("Preview", #selector(App.preview))
+        preview.toolTip = "Plays the tap, the rising and falling chimes and the one-minute beep."
         presets.addItems(withTitles: ShortcutPreset.allCases.map { $0.title })
-        presets.setAccessibilityLabel("Hold and toggle shortcuts")
+        presets.setAccessibilityLabel("Keyboard shortcuts")
         presets.target = app
         presets.action = #selector(App.setShortcuts)
-        host.addSubview(presets)
-        shortcutHelp = label("", 24, 37, 416, 32, size: 12, lines: 2)
-        rule(70)
-        sound = button("Sound cues", 22, 79, 125, #selector(App.sounds), check: true)
-        preview = button("Preview cues", 165, 75, 138, #selector(App.preview))
-        preview.toolTip = "A tap confirms your squeeze. Rising notes mean voice is ready. Falling notes mean it stopped."
-        beep = button("Preview beep", 307, 75, 139, #selector(App.previewReminder))
-        reminder = label("", 24, 108, 416, 20, size: 12)
-        rule(131)
-        arm = button("Basic stem controls", 22, 135, 199, #selector(App.setArm), check: true)
-        nod = button("Double nod to stop", 249, 135, 197, #selector(App.setMotion), check: true)
-        nod.toolTip = "Experimental. Reads headphone motion only while practicing or during voice."
-        stemHint = label("", 24, 159, 416, 32, size: 12, lines: 2)
-        rule(193)
-        taskLimit = button("Task time limit", 22, 199, 260, #selector(App.setTaskLimit), check: true)
+        taskLimit = check("Stop the Skydive task after", #selector(App.setTaskLimit))
         taskLimit.toolTip = "After voice stops, ask Skydive to stop the task at the limit, even if it’s still working."
-        taskMinutes.frame = NSRect(x: 341, y: 200, width: 43, height: 22)
         taskMinutes.alignment = .right
-        taskMinutes.setAccessibilityLabel("Task time limit in minutes")
+        taskMinutes.setAccessibilityLabel("Task limit in minutes")
         taskMinutes.toolTip = "Enter 1–240 whole minutes. Changing the limit cancels the current timer."
         taskMinutes.cell?.sendsActionOnEndEditing = true
         taskMinutes.target = app
         taskMinutes.action = #selector(App.setTaskMinutes)
-        host.addSubview(taskMinutes)
-        taskStepper.frame = NSRect(x: 386, y: 197, width: 19, height: 28)
+        Self.size(taskMinutes, 40)
         taskStepper.minValue = Double(TaskLimit.range.lowerBound)
         taskStepper.maxValue = Double(TaskLimit.range.upperBound)
         taskStepper.valueWraps = false
-        taskStepper.setAccessibilityLabel("Adjust task time limit in minutes")
+        taskStepper.setAccessibilityLabel("Adjust the task limit in minutes")
         taskStepper.target = app
         taskStepper.action = #selector(App.stepTaskMinutes)
-        host.addSubview(taskStepper)
-        taskUnits = label("min", 410, 202, 34, 22)
-        taskHint = label("", 24, 227, 416, 20, size: 12)
-        rule(249)
-        login = button("Open at login", 22, 254, 142, #selector(App.setLogin), check: true)
-        loginNote = label("Minimize for ⌘Tab. Close all windows for menu bar only.", 178, 250, 264, 36, size: 12, lines: 2)
+        login = check("Open DiveKey at login", #selector(App.setLogin))
+        func key(_ text: String) -> NSTextField { Self.text(text, .body) }
+        let settings = NSGridView(views: [
+            [key("Audio:"), Self.column([lowerAudio, Self.indent(dimmingStrength)], spacing: 6)],
+            [NSGridCell.emptyContentView, Self.column([macMicrophone, Self.indent(micHint)], spacing: 2)],
+            [key("AirPods:"), Self.column([resumeOnReturn, Self.indent(Self.text(
+                "After your AirPods switch to iPhone and back. Voice stays off until you squeeze.",
+                .caption, width: Self.field - 20, lines: 2))], spacing: 2)],
+            [key("Sounds:"), Self.column([Self.row([sound, preview], spacing: 12), Self.indent(reminder)], spacing: 2)],
+            [key("Shortcuts:"), Self.column([presets, shortcutHelp], spacing: 4)],
+            [key("Task limit:"), Self.column([Self.row([taskLimit, taskMinutes, taskStepper, taskUnits], spacing: 4),
+                                              Self.indent(taskHint)], spacing: 2)],
+            [key("General:"), Self.column([login, Self.indent(loginNote)], spacing: 2)]
+        ])
+        settings.column(at: 0).xPlacement = .trailing
+        settings.column(at: 0).width = 92
+        settings.rowSpacing = 12
+        settings.columnSpacing = 8
+        settings.rowAlignment = .firstBaseline
 
-        host = pages[Page.diagnostics.rawValue]
-        permission = label("", 24, 13, 179, 22, weight: .medium)
-        button("Check status", 196, 6, 135, #selector(App.inspect))
-        button("Events…", 332, 6, 114, #selector(App.showEvents))
-        result = label("", 24, 44, 416, 36, size: 12, lines: 2)
-        audio = label("", 24, 81, size: 12)
-        routing = label("", 24, 103, size: 12)
-        event = label("", 24, 125, 416, 36, size: 12, lines: 2)
-        reclaim = button("Reclaim controls", 18, 171, 154, #selector(App.reclaimControls))
-        reclaim.toolTip = "Pause playback first. Restart the silent player while using basic stem controls."
-        measureButton = button("Measure idle · 10s", 173, 171, 158, #selector(App.measure))
-        button("Quit DiveKey", 332, 171, 114, #selector(App.quitNow))
-        perf = label("Measure DiveKey’s CPU and memory use.", 24, 208, size: 12)
-        rule(238)
-        trial = button("Voice test · 2s", 18, 248, 144, #selector(App.test))
-        testHint = label("", 173, 246, 272, 39, size: 12, lines: 2)
+        // Diagnostics: what DiveKey sees, two tests, then debugging tools.
+        func name(_ text: String) -> NSTextField {
+            let field = Self.text(text, .caption)
+            field.alignment = .right
+            return field
+        }
+        let status = NSGridView(views: [
+            [name("Accessibility"), permission],
+            [name("Skydive"), result],
+            [name("Sound output"), output],
+            [name("Microphone"), input],
+            [name("AirPods controls"), routing],
+            [name("Last action"), event]
+        ])
+        status.column(at: 0).xPlacement = .trailing
+        status.column(at: 0).width = 100
+        status.rowSpacing = 4
+        status.columnSpacing = 10
+        status.rowAlignment = .firstBaseline
+        trial = push("Test voice (2 s)", #selector(App.test))
+        trial.toolTip = "Asks Skydive to start voice and stops it two seconds after it’s listening."
+        dry = check("Dry run", #selector(App.setPractice))
+        dry.toolTip = "For testing. Each session lasts up to 15 seconds. AirPods controls turn off after 10 minutes."
+        arm = check("AirPods controls without auto-reclaim", #selector(App.setArm))
+        reclaim = push("Restart player", #selector(App.reclaimControls))
+        reclaim.toolTip = "Pause the music first. Restarts DiveKey’s silent player so the next squeeze reaches DiveKey."
+        nod = check("Double nod to stop (experimental)", #selector(App.setMotion))
+        nod.toolTip = "Reads AirPods motion only during voice or a dry run. Nod twice to stop."
+        measureButton = push("Measure CPU and memory", #selector(App.measure))
+        let diagnostics = Self.column([
+            status,
+            Self.full(Self.row([push("Check Skydive", #selector(App.inspect)),
+                                push("Event log…", #selector(App.showEvents)), Self.spacer(), trial], spacing: 12)),
+            testHint, Self.rule(), Self.text("Advanced", .section),
+            Self.column([dry, Self.indent(Self.text(
+                "Squeezes, shortcuts and buttons play the chimes but never touch Skydive or the mic. Turns off when DiveKey quits.",
+                .caption, width: Self.inner - 20, lines: 3))], spacing: 2),
+            Self.column([Self.full(Self.row([arm, Self.spacer(), reclaim])), Self.indent(stemHint)], spacing: 2),
+            nod,
+            Self.full(Self.row([measureButton, Self.spacer(), push("Quit DiveKey", #selector(App.quitNow))], spacing: 12)),
+            perf
+        ], spacing: 10)
+
+        pages = [controls, settings, diagnostics]
+        root.orientation = .vertical
+        root.alignment = .leading
+        root.spacing = 16
+        root.edgeInsets = NSEdgeInsets(top: 20, left: 24, bottom: 22, right: 24)
+        for view in [top, buttons, tabs, Self.rule()] + pages { root.addArrangedSubview(view) }
+        root.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(root)
+        NSLayoutConstraint.activate([
+            root.topAnchor.constraint(equalTo: topAnchor),
+            root.leadingAnchor.constraint(equalTo: leadingAnchor),
+            root.widthAnchor.constraint(equalToConstant: Self.width)
+        ])
         refreshRoute()
         select(.controls)
     }
@@ -185,12 +224,27 @@ final class Dashboard: NSView {
         tabs.selectedSegment = page.rawValue
         for (i, view) in pages.enumerated() { view.isHidden = i != page.rawValue }
         window?.recalculateKeyViewLoop()
+        fitWindow(animate: true)
+    }
+
+    /// Size the window to the visible page and keep its top edge where it is.
+    private func fitWindow(animate: Bool = false) {
+        guard let window else { return }
+        root.layoutSubtreeIfNeeded()
+        let height = ceil(root.fittingSize.height)
+        let current = window.contentRect(forFrameRect: window.frame)
+        guard abs(current.height - height) > 0.5 else { return }
+        var frame = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: Self.width, height: height))
+        frame.origin = NSPoint(x: window.frame.minX, y: window.frame.maxY - frame.height)
+        window.setFrame(frame, display: true, animate: animate && window.isVisible)
     }
 
     func refreshRoute() {
-        airPods = StemInput.airPodsSelected
-        audio.stringValue = "Output  \(StemInput.outputName)    ·    Input  \(StemInput.inputName)"
-        audio.toolTip = audio.stringValue
+        airPodsSelected = StemInput.airPodsSelected
+        output.stringValue = StemInput.outputName
+        input.stringValue = StemInput.inputName
+        output.toolTip = output.stringValue
+        input.toolTip = input.stringValue
     }
 
     func showInvalidLimit(_ minutes: Int) {
@@ -203,40 +257,133 @@ final class Dashboard: NSView {
         let busy = c.hasSession
         let waiting = c.waitingForAirPods
         let simulated = busy && c.phase == .idle
-        let canPractice = c.testOnly && c.phase == .idle && !c.externalVoice
+        let dryRun = c.testOnly
+        let canPractice = dryRun && c.phase == .idle && !c.externalVoice
         let status = PanelStatus(c, trusted: trusted, sound: sound.state == .on)
         title.stringValue = status.title
         detail.stringValue = status.detail
         detail.toolTip = status.detail
-        dry.state = c.testOnly ? .on : .off
-        dry.isEnabled = !busy && !waiting && !c.stems.isArmed
-        let needsAccess = !trusted && !busy && (!c.testOnly || c.externalVoice)
+        let needsAccess = !trusted && !busy && (!dryRun || c.externalVoice)
         access.isHidden = !needsAccess
         start.isHidden = needsAccess
-        start.title = canPractice ? "Start practice" : "Start Voice"
-        start.isEnabled = !busy && !waiting && !c.externalVoice && !c.handsFree && (trusted || c.testOnly)
-        start.bezelColor = start.isEnabled && !needsAccess && !c.handsFree ? .controlAccentColor : nil
-        stop.title = c.phase == .uncertain ? "Retry Stop" : (canPractice ? "Stop practice" : "Stop Voice")
+        start.title = canPractice ? "Start dry run" : "Start Voice"
+        start.isEnabled = !busy && !waiting && !c.externalVoice && (trusted || dryRun)
+        start.bezelColor = start.isEnabled ? .controlAccentColor : nil
+        stop.title = c.phase == .uncertain ? "Retry Stop" : (canPractice ? "Stop dry run" : "Stop Voice")
         stop.isEnabled = c.phase != .closing && (busy || (!canPractice && trusted))
         stop.bezelColor = (busy || c.externalVoice) && !simulated ? .systemRed : nil
 
-        resumeOnReturn.state = c.resumeOnReturn ? .on : .off
+        renderControls(c, trusted: trusted)
+        renderSettings(c, busy: busy)
+        renderDiagnostics(c, trusted: trusted, busy: busy, waiting: waiting)
+        drawStatus(status, item: item, armed: c.stems.isArmed)
+        fitWindow()
+    }
+
+    private func renderControls(_ c: Controller, trusted: Bool) {
+        let dryRun = c.testOnly
+        let busy = c.hasSession
+        let basic = c.stems.isArmed && !c.exclusive
+        let on = c.exclusive || basic || c.waitingForAirPods || c.rearmPending
+        let closed = !dryRun && !busy && Sky.running == nil
+        airPods.state = on ? .on : .off
+        airPods.isEnabled = on || (airPodsSelected && c.canArmExclusive && !closed && !c.externalVoice)
+        let toggle = c.stemMode == .toggle
+        airPods.toolTip = (toggle ? "While on, another Bluetooth remote could also start voice. " :
+            "While on, any Next command can start voice, including a keyboard media key. ") +
+            "DiveKey plays silence so the AirPods controls reach it, and takes them back when another player claims them."
+        airPodsState.stringValue = c.handsFree ? "On" : c.exclusive ? "On for a dry run" : basic ? "On without auto-reclaim" :
+            c.waitingForAirPods ? "Waiting for your AirPods" : c.rearmPending ? "Paused" : "Off"
+        gestures.isEnabled = !busy && !c.waitingForAirPods && !c.stems.isArmed
+        gestures.toolTip = gestures.isEnabled ? nil : "Turn off AirPods controls to change the gesture."
+        gestures.selectItem(withTitle: c.stemMode.title)
+
+        var warning = false
+        let hint: String
+        if c.waitingForAirPods {
+            hint = "Turns back on when these AirPods are the Mac’s sound output again. " +
+                (dryRun ? "A dry run keeps voice off." : "Voice stays off until you squeeze.")
+        } else if c.rearmPending {
+            if !trusted {
+                hint = "Allow Accessibility to turn AirPods controls back on."
+            } else if dryRun {
+                hint = "Turn off Dry run in Diagnostics to turn AirPods controls back on."
+            } else if busy {
+                hint = "Turns back on when this session ends."
+            } else if !airPodsSelected {
+                hint = "Turns back on when AirPods are the Mac’s sound output. Buttons and shortcuts still work."
+            } else if closed {
+                hint = "Turns back on when Skydive is open with voice off. DiveKey won’t open it."
+            } else if c.idleStatus == .closed {
+                hint = "Turns back on when Skydive finishes opening. Switching to Skydive checks again."
+            } else if c.externalVoice || c.idleStatus == .unavailable {
+                hint = "Turns back on once Skydive is quiet. Click Check Skydive in Diagnostics."
+            } else {
+                hint = c.armIssue ?? "Turning back on. Wait for the filled D before squeezing."
+            }
+        } else if c.stems.squeeze?.available == false {
+            hint = "Single-squeeze starts aren’t available right now. Stops still work. Turn off and choose double squeeze."
+            warning = true
+        } else if c.handsFree {
+            hint = toggle ? "Squeeze once to talk and once to stop. Taking out an earbud won’t start voice." :
+                "Double-squeeze either AirPod to talk. Squeeze once to stop. Skydive keeps working on your task."
+        } else if c.exclusive {
+            hint = (toggle ? "Dry run: squeeze once to start and once to stop." :
+                "Dry run: double-squeeze to start, squeeze once to stop.") + " Voice stays off. Turns off after 10 minutes."
+        } else if basic {
+            hint = "On without auto-reclaim, from Diagnostics. Turn it off there or here to change the gesture."
+        } else if let issue = c.armIssue {
+            hint = issue
+            warning = true
+        } else if c.externalVoice {
+            hint = "Skydive may be listening. Stop it, then turn on AirPods controls."
+            warning = true
+        } else if !trusted && !dryRun {
+            hint = "Allow Accessibility first."
+        } else if !airPodsSelected {
+            hint = "Choose your AirPods as the Mac’s sound output. The buttons and keyboard shortcuts work without them."
+        } else if closed {
+            hint = "Open Skydive first, then turn on AirPods controls."
+        } else if dryRun {
+            hint = "Dry run: try the gesture for up to 10 minutes. Voice stays off."
+        } else {
+            hint = toggle ? "Turn on to squeeze once to talk and once to stop." :
+                "Turn on to double-squeeze your AirPods to talk and squeeze once to stop."
+        }
+        guidance.stringValue = hint
+        guidance.toolTip = hint
+        guidance.textColor = warning ? .systemOrange : .secondaryLabelColor
+
+        if c.motion && busy {
+            shortcuts.stringValue = c.action
+        } else if c.keys.isRegistered {
+            shortcuts.stringValue = "Keyboard: hold \(c.keys.holdLabel) to talk, or press \(c.keys.toggleLabel) to start and stop."
+        } else {
+            shortcuts.stringValue = c.shortcutInfo
+        }
+    }
+
+    private func renderSettings(_ c: Controller, busy: Bool) {
         lowerAudio.state = c.lowerAudio ? .on : .off
         lowerAudio.isEnabled = !busy
         dimmingStrength.selectedSegment = DimmingStrength.allCases.firstIndex(of: c.dimmingStrength)!
         dimmingStrength.isEnabled = c.lowerAudio && !busy
         macMicrophone.state = c.useMacMicrophone ? .on : .off
         macMicrophone.isEnabled = !busy && !c.externalVoice
-        micHint.stringValue = c.inputWarning ?? "Switch the system input during live voice for smoother AirPods playback."
+        micHint.stringValue = c.inputWarning ??
+            "Keeps AirPods music at full quality while you talk. Skydive hears you through the Mac, so stay near it."
         micHint.textColor = c.inputWarning == nil ? .secondaryLabelColor : .systemOrange
-        micHint.toolTip = micHint.stringValue
-        bluetoothStop.state = c.bluetoothStop ? .on : .off
-        bluetoothStop.isEnabled = !busy && !waiting && !c.exclusive
-        nod.state = c.motion ? .on : .off
-        arm.state = c.stems.isArmed && !c.exclusive ? .on : .off
-        arm.isEnabled = !waiting && !c.exclusive && (c.stems.isArmed || (airPods && !busy && !c.externalVoice))
-        gestures.isEnabled = !busy && !waiting && !c.stems.isArmed
+        resumeOnReturn.state = c.resumeOnReturn ? .on : .off
+        preview.isEnabled = !busy
+        reminder.stringValue = sound.state == .on
+            ? "A tap when DiveKey hears a squeeze, a rising chime when Skydive listens and a falling chime when it stops. A soft beep after one minute."
+            : "Voice stays on until you stop it. Watch the window or the menu bar icon instead."
         presets.isEnabled = !busy
+        presets.selectItem(withTitle: c.keys.preset.title)
+        shortcutHelp.stringValue = shortcutError ?? (c.keys.isRegistered ?
+            "Hold \(c.keys.holdLabel) to talk. Press \(c.keys.toggleLabel) to start or stop." : c.shortcutInfo)
+        shortcutHelp.toolTip = shortcutHelp.stringValue
+        shortcutHelp.textColor = shortcutError == nil ? .secondaryLabelColor : .systemOrange
         taskLimit.state = c.taskLimit.enabled ? .on : .off
         taskMinutes.isEnabled = c.taskLimit.enabled
         taskStepper.isEnabled = c.taskLimit.enabled
@@ -244,169 +391,136 @@ final class Dashboard: NSView {
         if taskMinutes.currentEditor() == nil { taskMinutes.integerValue = c.taskLimit.minutes }
         taskStepper.integerValue = c.taskLimit.minutes
         taskHint.textColor = .secondaryLabelColor
-        taskHint.stringValue = "Starts when voice stops. The limit can interrupt unfinished work."
-        presets.selectItem(withTitle: c.keys.preset.title)
-        let pair = "Hold  \(c.keys.holdLabel)  to talk        Press  \(c.keys.toggleLabel)  to toggle"
-        shortcutHelp.stringValue = shortcutError ?? (c.keys.isRegistered ? pair : c.shortcutInfo)
-        shortcutHelp.toolTip = shortcutHelp.stringValue
-        shortcutHelp.textColor = shortcutError == nil ? .secondaryLabelColor : .systemOrange
-        gestures.selectItem(withTitle: c.stemMode.title)
-        preview.isEnabled = !busy
-        beep.isEnabled = !busy
-        reminder.stringValue = sound.state == .on
-            ? "A soft beep after one minute reminds you that voice is still on."
-            : "Live voice stays on until you stop it. All sound cues are off."
-        let toggle = c.stemMode == .toggle
-        stemHint.stringValue = toggle
-            ? "Basic mode skips automatic reclaim. Starts need a Bluetooth log match. Double nod uses headphone motion."
-            : "Basic mode uses a silent player without automatic reclaim. Any Next can start a session. Double nod uses headphone motion."
-        if waiting { stemHint.stringValue = "Waiting for your AirPods. Choose Cancel rearming in Controls to change modes." }
-        else if c.exclusive { stemHint.stringValue = "Hands-free manages the stems. Disarm in Controls to use basic mode. Double nod uses headphone motion." }
-        else if c.rearmPending { stemHint.stringValue = "Hands-free will rearm by itself. Arming basic controls cancels that." }
-        else if !airPods { stemHint.stringValue = "Select AirPods as output to use basic controls without automatic reclaim. Double nod uses headphone motion." }
-        if let issue = c.armIssue { stemHint.stringValue = issue }
-        stemHint.textColor = toggle || c.armIssue != nil ? .systemOrange : .secondaryLabelColor
-
-        renderControls(c, trusted: trusted)
-        permission.stringValue = trusted ? "Accessibility granted" : "Access needed"
-        result.stringValue = c.lastCheck
-        event.stringValue = "Last action   " + c.action
-        routing.stringValue = waiting ? "Waiting for the same AirPods as Mac output" : c.exclusive ? c.reclaimStatus :
-            (c.stems.isArmed ? "Stem controls on · Automatic reclaim off" :
-                (c.rearmPending ? "Stem controls off · Hands-free rearms when ready" : "Stem controls off"))
-        for label in [result!, event!, routing!] { label.toolTip = label.stringValue }
-        trial.isEnabled = !busy && !waiting && !c.externalVoice && trusted && !c.exclusive && !c.testOnly
-        testHint.stringValue = c.testOnly ? "Turn off Practice only to test real voice. Skydive can hear you, see and act." :
-            "Starts real voice. Skydive can hear you, see the screen and take actions."
-        reclaim.isEnabled = c.stems.isArmed && !busy && !c.exclusive
-        drawStatus(status, item: item, armed: c.stems.isArmed)
+        taskHint.stringValue = "Counts from when you stop talking. It can cut off unfinished work."
+        loginNote.isHidden = loginNote.stringValue.isEmpty
     }
 
-    private func renderControls(_ c: Controller, trusted: Bool) {
-        let practice = c.testOnly
-        readiness.stringValue = c.handsFree ? "Hands-free armed" : (c.exclusive ? "Practice armed" :
-            (c.stems.isArmed ? "Stem controls on" : "Hands-free off"))
-        exclusive.title = c.handsFree ? "Disarm hands-free" : (c.exclusive ? "End AirPods test" :
-            (practice ? ExclusiveControls.title : ExclusiveControls.liveTitle))
-        let closed = !practice && !c.hasSession && Sky.running == nil
-        exclusive.isEnabled = c.exclusive || (airPods && c.canArmExclusive && !closed && !c.externalVoice)
-        exclusive.bezelColor = c.handsFree ? .controlAccentColor : nil
-        exclusive.toolTip = "Uses a silent player and filtered macOS media logs to request Now Playing again. Music may still skip."
-        let toggle = c.stemMode == .toggle
-        let risk = toggle ? "Another Bluetooth remote can also start voice." :
-            "Any Next command can start voice, even a media key."
-        let hint: String
-        if c.waitingForAirPods {
-            readiness.stringValue = "Waiting for AirPods"
-            exclusive.title = "Cancel rearming"
-            exclusive.toolTip = "Keep controls off when the AirPods return. This leaves your preference on for next time."
-            exclusive.isEnabled = true
-            hint = practice ? "Gestures will work again when these AirPods return to Mac output. Practice keeps voice off." :
-                "Controls will resume when these AirPods return. " + risk
-        } else if c.rearmPending {
-            readiness.stringValue = "Hands-free paused"
-            exclusive.title = "Cancel rearming"
-            exclusive.toolTip = "Keep hands-free off until you arm it again."
-            exclusive.isEnabled = true
-            if !trusted {
-                hint = "Allow Accessibility to rearm hands-free."
-            } else if practice {
-                hint = "Turn off Practice only to rearm hands-free."
-            } else if c.hasSession {
-                hint = "Hands-free rearms when this session ends."
-            } else if !airPods {
-                hint = "Hands-free rearms when AirPods are the Mac’s sound output. Buttons and shortcuts still work."
-            } else if closed {
-                hint = "Hands-free rearms when Skydive is open with voice off. DiveKey won’t open it."
-            } else if c.idleStatus == .closed {
-                hint = "Hands-free rearms when Skydive finishes opening. Switching to Skydive checks again."
-            } else if c.externalVoice || c.idleStatus == .unavailable {
-                hint = "Hands-free rearms once Skydive is quiet. Use Check status in Diagnostics."
-            } else {
-                hint = c.armIssue ?? "Rearming hands-free. Wait for the filled D before squeezing."
-            }
-        } else if c.stems.squeeze?.available == false {
-            hint = "Single-squeeze starts unavailable. Stops still work. Disarm and try double squeeze."
-        } else if c.handsFree {
-            hint = risk + " No time limit. Disarming stops voice."
-        } else if c.exclusive {
-            hint = toggle ? "Squeeze once to start, once to stop. Starts need a Bluetooth log match. Voice stays off." :
-                "Try the selected gesture. End the AirPods test to change modes. The test disarms after ten minutes."
-        } else if c.externalVoice {
-            hint = "Confirm Skydive is quiet before arming. Use Check status in Diagnostics."
-        } else if !airPods {
-            hint = "Choose AirPods as your Mac’s sound output. You can still use the buttons or keyboard shortcuts."
-        } else if c.stems.isArmed {
-            hint = "Disarm in Settings to change modes. " + (practice ? "Only Practice can start." : risk)
-        } else if let issue = c.armIssue {
-            hint = issue
-        } else if practice {
-            hint = "Try AirPods for ten minutes. Each Practice session lasts up to 15 seconds. Voice stays off."
-        } else if !trusted {
-            hint = "Allow Accessibility to enable live voice."
-        } else if closed {
-            hint = "Open Skydive and confirm voice is off. Return here to arm your AirPods."
-        } else if !c.bluetoothStop {
-            hint = "Enable Stop on mute press to arm hands-free. " + risk
-        } else {
-            hint = risk + " Hands-free stays on across sessions, sleep and restarts."
-        }
-        guidance.stringValue = hint
-        guidance.textColor = toggle && !practice && airPods ? .systemOrange : .secondaryLabelColor
-        guidance.toolTip = hint
-        allow.isHidden = trusted || !practice || c.hasSession || c.externalVoice
-        shortcuts.frame = allow.isHidden ? NSRect(x: 24, y: 259, width: 416, height: 28) :
-            NSRect(x: 231, y: 252, width: 210, height: 34)
-        if !allow.isHidden {
-            shortcuts.stringValue = "Required for live voice. Practice works without it."
-        } else if c.waitingForAirPods {
-            shortcuts.stringValue = c.keepHandsFree ? "Hands-free also rearms after sleep, lock or a restart." :
-                "Locking or sleeping the Mac cancels rearming."
-        } else if c.handsFree {
-            shortcuts.stringValue = "Automatic reclaim on   ·   Start with either AirPod"
-        } else if c.motion && c.hasSession {
-            shortcuts.stringValue = c.action
-        } else if c.keys.holdLabel != "—" {
-            shortcuts.stringValue = "Hold  \(c.keys.holdLabel)  to talk        Press  \(c.keys.toggleLabel)  to toggle"
-        } else {
-            shortcuts.stringValue = c.shortcutInfo
-        }
+    private func renderDiagnostics(_ c: Controller, trusted: Bool, busy: Bool, waiting: Bool) {
+        permission.stringValue = trusted ? "Allowed" : "Needed"
+        permission.textColor = trusted ? .labelColor : .systemOrange
+        result.stringValue = c.lastCheck
+        routing.stringValue = waiting ? "Waiting for the same AirPods" : c.exclusive ? c.reclaimStatus :
+            (c.stems.isArmed ? "On without auto-reclaim" : (c.rearmPending ? "Off · Turns back on when ready" : "Off"))
+        event.stringValue = c.action
+        for label in [result, routing, event] { label.toolTip = label.stringValue }
+        trial.isEnabled = !busy && !waiting && !c.externalVoice && trusted && !c.exclusive && !c.testOnly
+        testHint.stringValue = c.testOnly ? "Turn off Dry run to test real voice." :
+            "Test voice starts real voice for two seconds. Skydive can hear you and see the screen."
+        dry.state = c.testOnly ? .on : .off
+        dry.isEnabled = !busy && !waiting && !c.stems.isArmed
+        let basic = c.stems.isArmed && !c.exclusive
+        arm.state = basic ? .on : .off
+        arm.isEnabled = !waiting && !c.exclusive && (c.stems.isArmed || (airPodsSelected && !busy && !c.externalVoice))
+        reclaim.isEnabled = basic && !busy
+        stemHint.stringValue = c.stemMode == .toggle
+            ? "Same gestures, but DiveKey won’t take the controls back. Single-squeeze starts need a Bluetooth match."
+            : "Same gestures, but DiveKey won’t take the controls back. If a squeeze skips music, pause it and click Restart player."
+        nod.state = c.motion ? .on : .off
     }
 
     private func drawStatus(_ status: PanelStatus, item: NSStatusItem, armed: Bool) {
+        // The menu bar keeps the plain D mark in calm states. Color means
+        // Skydive is listening (red) or something needs a look (orange, red).
+        let symbol: String?
         let tint: NSColor
-        let symbol: String
-        let menuSymbol: String?
         switch status.kind {
         case .idle:
+            symbol = nil
             tint = armed ? .systemGreen : .secondaryLabelColor
-            symbol = armed ? "waveform.circle.fill" : "mic.slash"
-            menuSymbol = nil
-        case .practice:
+        case .practice, .working:
+            symbol = nil
             tint = .controlAccentColor
-            symbol = "speaker.wave.2.fill"
-            menuSymbol = symbol
-        case .working:
-            tint = .controlAccentColor
-            symbol = "waveform"
-            menuSymbol = symbol
         case .listening:
-            tint = .systemRed
             symbol = "mic.fill"
-            menuSymbol = symbol
+            tint = .systemRed
         case .caution, .danger:
-            tint = status.kind == .danger ? .systemRed : .systemOrange
             symbol = "exclamationmark.triangle.fill"
-            menuSymbol = symbol
+            tint = status.kind == .danger ? .systemRed : .systemOrange
         }
-        icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        let filled = armed || status.kind == .practice || status.kind == .working
+        let image = symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
+        icon.image = image ?? (filled ? DiveKeyIcon.largeArmed : DiveKeyIcon.largeIdle)
         icon.contentTintColor = tint
-        let mark = armed ? DiveKeyIcon.armed : DiveKeyIcon.idle
-        item.button?.image = menuSymbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) } ?? mark
-        item.button?.contentTintColor = menuSymbol == nil ? nil : tint
+        item.button?.image = image ?? (filled ? DiveKeyIcon.armed : DiveKeyIcon.idle)
+        item.button?.contentTintColor = symbol == nil ? nil : tint
         let warning = status.kind == .caution || status.kind == .danger
-        let summary = "DiveKey · \(status.title) · " + (warning ? status.detail : readiness.stringValue)
+        let summary = "DiveKey · \(status.title) · " + (warning ? status.detail : "AirPods controls " + airPodsState.stringValue.lowercased())
         item.button?.toolTip = summary
         item.button?.setAccessibilityLabel(summary)
+    }
+
+    // MARK: Layout helpers
+
+    private static func text(_ string: String, _ style: Style, width: CGFloat? = nil,
+                             lines: Int = 1, reserve: Int = 0) -> NSTextField {
+        let field = width == nil ? NSTextField(labelWithString: string) : NSTextField(wrappingLabelWithString: string)
+        switch style {
+        case .title: field.font = .systemFont(ofSize: 22, weight: .semibold)
+        case .section: field.font = .systemFont(ofSize: 13, weight: .semibold)
+        case .body: field.font = .systemFont(ofSize: 13)
+        case .caption, .value: field.font = .systemFont(ofSize: 12)
+        }
+        field.textColor = style == .caption ? .secondaryLabelColor : .labelColor
+        field.maximumNumberOfLines = lines
+        field.lineBreakMode = lines > 1 ? .byWordWrapping : .byTruncatingTail
+        field.cell?.truncatesLastVisibleLine = true
+        field.isSelectable = style == .value
+        if let width {
+            field.preferredMaxLayoutWidth = width
+            size(field, width)
+        }
+        if reserve > 1, let font = field.font {
+            // Keep the window from jumping when a hint grows by a line.
+            let line = ceil(font.ascender - font.descender + font.leading)
+            field.heightAnchor.constraint(greaterThanOrEqualToConstant: line * CGFloat(reserve)).isActive = true
+        }
+        return field
+    }
+
+    private static func size(_ view: NSView, _ width: CGFloat, _ height: CGFloat? = nil) {
+        view.translatesAutoresizingMaskIntoConstraints = false
+        view.widthAnchor.constraint(equalToConstant: width).isActive = true
+        if let height { view.heightAnchor.constraint(equalToConstant: height).isActive = true }
+    }
+
+    private static func row(_ views: [NSView], spacing: CGFloat = 8,
+                            align: NSLayoutConstraint.Attribute = .centerY) -> NSStackView {
+        let stack = NSStackView(views: views)
+        stack.orientation = .horizontal
+        stack.alignment = align
+        stack.spacing = spacing
+        return stack
+    }
+
+    private static func column(_ views: [NSView], spacing: CGFloat) -> NSStackView {
+        let stack = NSStackView(views: views)
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = spacing
+        return stack
+    }
+
+    private static func full(_ view: NSView) -> NSView {
+        size(view, inner)
+        return view
+    }
+
+    private static func indent(_ view: NSView) -> NSView {
+        let stack = row([view])
+        stack.edgeInsets = NSEdgeInsets(top: 0, left: 20, bottom: 0, right: 0)
+        return stack
+    }
+
+    private static func spacer() -> NSView {
+        let view = NSView()
+        view.setContentHuggingPriority(.init(1), for: .horizontal)
+        return view
+    }
+
+    private static func rule() -> NSView {
+        let line = NSBox()
+        line.boxType = .separator
+        size(line, inner)
+        return line
     }
 }
