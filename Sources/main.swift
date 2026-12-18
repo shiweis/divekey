@@ -59,10 +59,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.contentView = ui
         // Defaults for a first launch. Saved choices always win.
         prefs.register(defaults: ["lowerAudio": true, "resumeOnReturn": true, "askOnConnect": true, "floatingStatus": true,
-                                  "dimmingStrength": DimmingStrength.medium.rawValue])
+                                  "dimmingStrength": DimmingStrength.medium.rawValue,
+                                  "stemMode": StemMode.standard.rawValue])
         prefs.removeObject(forKey: "live") // Dry run is never remembered.
-        let mode = StemMode(rawValue: prefs.string(forKey: "stemMode") ?? "") ?? .separate
-        c.setStemMode(mode)
+        c.setStemMode(StemMode.saved(prefs.string(forKey: "stemMode")))
         c.resumeOnReturn = prefs.bool(forKey: "resumeOnReturn")
         c.askOnConnect = prefs.bool(forKey: "askOnConnect")
         c.lowerAudio = prefs.bool(forKey: "lowerAudio")

@@ -1,7 +1,16 @@
 import Foundation
 
 enum StemMode: String, CaseIterable {
-    case separate, toggle
+    // The default comes first, so the Gesture menu lists it first.
+    case toggle, separate
+
+    /// The gesture on a first launch. A saved choice always wins.
+    static let standard = StemMode.toggle
+
+    /// The saved gesture, or the default when nothing valid was saved.
+    static func saved(_ value: String?) -> StemMode {
+        value.flatMap(StemMode.init(rawValue:)) ?? standard
+    }
 
     var title: String {
         self == .separate ? "Double squeeze starts, single squeeze stops" : "Single squeeze starts and stops"
