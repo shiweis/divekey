@@ -19,7 +19,7 @@ Control Skydive on your Mac from your AirPods or other Bluetooth headphones. Squ
 
 ## Requirements
 
-- An Apple silicon Mac with macOS 26 or later
+- An Apple silicon Mac with macOS 26 or later. Hardware tests so far ran on macOS 27.2.
 - ChatGPT for Mac with Skydive, with its menus in English. Skydive is limited to some ChatGPT plans.
 - AirPods or other Bluetooth headphones with a play/pause button for the squeeze gestures. Only AirPods Pro 2 has been tested so far. Keyboard shortcuts and the window work with any headphones or none. See [Tested devices](docs/GUIDE.md#tested-devices).
 - [Accessibility permission](docs/GUIDE.md#turn-on-accessibility) for live use, so DiveKey can choose Start Voice and Stop Voice in Skydive's Session menu
@@ -34,7 +34,7 @@ Control Skydive on your Mac from your AirPods or other Bluetooth headphones. Squ
 
 **Start Voice** and the keyboard shortcuts work too, with or without AirPods. To try the gestures without touching Skydive, turn on **Dry run** in **Diagnostics → Advanced**.
 
-Releases, once published, are not notarized by Apple. macOS blocks the first launch: click **Done**, then open **System Settings → Privacy & Security**, click **Open Anyway** next to the DiveKey message and confirm with your password. After that, DiveKey updates itself. [Install a published build](docs/DISTRIBUTION.md#install-a-published-build) has every step, including the checksum.
+Releases, once published, are not notarized by Apple. macOS blocks the first launch: click **Done**, then open **System Settings → Privacy & Security**, click **Open Anyway** next to the DiveKey message and confirm with your password. If macOS asks once more, click **Open**. After that, DiveKey updates itself. [Install a published build](docs/DISTRIBUTION.md#install-a-published-build) has every step, including the checksum.
 
 The [guide](docs/GUIDE.md) covers [permissions](docs/GUIDE.md#permissions), AirPods controls, every setting and troubleshooting. The [findings log](docs/FINDINGS.md) records what hardware tests showed about AirPods, macOS and Skydive.
 
