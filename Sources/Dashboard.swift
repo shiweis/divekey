@@ -156,7 +156,7 @@ final class Dashboard: NSView {
                                               Self.indent(taskHint)], spacing: 2)],
             [key("General:"), Self.column([login, Self.indent(loginNote), floating, Self.indent(Self.text(
                 "A small D next to Skydive’s floating panel, for when the menu bar icon is hidden. Click it to open DiveKey.",
-                .caption, width: Self.field - 20, lines: 2))], spacing: 2)]
+                .caption, width: Self.field - 20, lines: 3))], spacing: 2)]
         ])
         settings.column(at: 0).xPlacement = .trailing
         settings.column(at: 0).width = 92
