@@ -143,14 +143,14 @@ final class StemInput: NSObject, AVAudioPlayerDelegate {
                     switch event {
                     case .request:
                         guard self.budget.take(at: ProcessInfo.processInfo.systemUptime) else {
-                            self.fail("Too many media changes · Stem controls off")
+                            self.fail("Too many media changes · AirPods controls off")
                             return
                         }
                         self.reassert(silence, mode: mode)
                     case .returned:
                         self.onReclaim?("DiveKey received Now Playing")
                     case .unavailable:
-                        self.fail("Media monitoring unavailable · Stem controls off")
+                        self.fail("Media monitoring unavailable · AirPods controls off")
                     }
                 }
                 cleanup.append { observer.cancel() }
@@ -179,7 +179,7 @@ final class StemInput: NSObject, AVAudioPlayerDelegate {
 
     private func reassert(_ silence: AVAudioPlayer, mode: StemMode) {
         guard validRoute, silence.isPlaying else {
-            playbackFailed("AirPods playback unavailable · Stem controls off")
+            playbackFailed("AirPods playback unavailable · AirPods controls off")
             return
         }
         // Transition only our loop. Keep the same handlers, session identity
@@ -187,7 +187,7 @@ final class StemInput: NSObject, AVAudioPlayerDelegate {
         silence.pause()
         updateMediaInfo(mode, playing: false)
         guard silence.play(), validRoute else {
-            playbackFailed("Couldn't resume silent player · Stem controls off")
+            playbackFailed("Couldn't resume silent player · AirPods controls off")
             return
         }
         updateMediaInfo(mode)
@@ -197,8 +197,8 @@ final class StemInput: NSObject, AVAudioPlayerDelegate {
     private func updateMediaInfo(_ mode: StemMode, playing: Bool = true) {
         guard isArmed else { return }
         let info = MPNowPlayingInfoCenter.default()
-        let title = controls.map { $0.live ? "DiveKey · Hands-free" : "DiveKey · Exclusive practice" }
-        let artist = controls.map { $0.live ? mode.instruction + " · Stays armed" : mode.instruction + " · Practice" }
+        let title = controls.map { $0.live ? "DiveKey · AirPods controls" : "DiveKey · Dry run" }
+        let artist = controls.map { $0.live ? mode.instruction + " · Stays on" : mode.instruction + " · Voice stays off" }
         var metadata: [String: Any] = [
             MPMediaItemPropertyTitle: title ?? "DiveKey · AirPods controls",
             MPMediaItemPropertyArtist: artist ?? mode.mediaHint,
@@ -239,7 +239,7 @@ final class StemInput: NSObject, AVAudioPlayerDelegate {
 
     private func outputLost() {
         guard let uid = outputUID, let onOutputLoss else {
-            fail("AirPods output lost. Check output and rearm.")
+            fail("AirPods output lost. Check the output, then turn AirPods controls back on.")
             return
         }
         let previous = controls
@@ -270,7 +270,7 @@ final class StemInput: NSObject, AVAudioPlayerDelegate {
                 guard let self, let session, self.player === session else { return }
                 guard self.validRoute, session.isPlaying else {
                     self.onEvent?("Media \(event.rawValue) · \(self.routeSummary)")
-                    self.playbackFailed("AirPods controls stopped. Check your output and rearm.")
+                    self.playbackFailed("AirPods controls stopped. Check the output, then turn them back on.")
                     return
                 }
                 self.onCommand?(event, received)
@@ -313,7 +313,7 @@ final class StemInput: NSObject, AVAudioPlayerDelegate {
     private func playbackEnded(_ player: AVAudioPlayer) {
         DispatchQueue.main.async { [weak self, weak player] in
             guard let self, let player, self.player === player else { return }
-            self.playbackFailed("AirPods controls stopped. Check your output and rearm.")
+            self.playbackFailed("AirPods controls stopped. Check the output, then turn them back on.")
         }
     }
 

@@ -12,7 +12,7 @@ final class Controller {
         didSet { inputWarning = nil }
     }
     var lowerAudio = false
-    var dimmingStrength: DimmingStrength = .strong
+    var dimmingStrength: DimmingStrength = .medium
 
     init(access: @escaping () -> Bool = { AXIsProcessTrusted() }, ducking: AudioDucking = AudioDucking(),
          microphone: MicrophoneRouting = MacMicrophone()) {
@@ -57,7 +57,7 @@ final class Controller {
     var waitingForAirPods: Bool { pendingReturn != nil }
     var resumeOnReturn = false {
         didSet {
-            if !resumeOnReturn && waitingForAirPods { lost("AirPods return canceled · Stem controls off") }
+            if !resumeOnReturn && waitingForAirPods { lost("AirPods return canceled · AirPods controls off") }
         }
     }
     // Hands-free is a standing choice. Sleep, lock and quit release the
@@ -202,7 +202,7 @@ final class Controller {
         let delay = max(cueDelay, afterVoice ? AudioDucking.voiceReleaseDelay : 0)
         audioGeneration += 1
         let generation = audioGeneration
-        trace(afterVoice ? "Voice off · waiting for media audio" : "Practice ended · restoring audio")
+        trace(afterVoice ? "Voice off · waiting for media audio" : "Dry run ended · restoring audio")
         if afterVoice, let transition = airPodsFade {
             let stopped = now
             DispatchQueue.main.asyncAfter(deadline: .now() + max(cueDelay, AirPodsFade.firstCheck)) { [weak self] in
@@ -290,7 +290,7 @@ final class Controller {
                     guard let self, self.version == tag, self.phase == .live else { return }
                     self.trace("Bluetooth mute stream unavailable")
                     if self.handsFree {
-                        self.lost("Bluetooth mute unavailable · Stem controls off")
+                        self.lost("Bluetooth mute unavailable · AirPods controls off")
                         return
                     }
                     self.action = "Bluetooth mute unavailable · Use Stop Voice"
@@ -320,7 +320,7 @@ final class Controller {
         keys.onHold = { [weak self] down in
             guard let self else { return }
             if down {
-                guard !self.hasSession, !self.handsFree else { return }
+                guard !self.hasSession else { return }
                 self.start("Hold")
                 self.held = self.currentHoldTarget
             } else if let target = self.held {
@@ -342,7 +342,7 @@ final class Controller {
         nod.onStatus = { [weak self] msg in self?.trace(msg); self?.action = msg; self?.update() }
         do { try keys.register(); shortcutInfo = "Shortcuts ready" }
         catch { shortcutInfo = error.localizedDescription }
-        lastCheck = trusted ? "Check Skydive to inspect the Session menu." : "Accessibility needed for live controls."
+        lastCheck = trusted ? "Click Check Skydive to read its Session menu." : "Accessibility needed to start and stop voice."
         update()
     }
     /// Pass `rearm` only when the controls should come back by themselves:
@@ -424,7 +424,7 @@ final class Controller {
         guard !exclusive, !waitingForAirPods else { return }
         keepHandsFree = false
         armIssue = nil
-        do { try stems.arm(mode: stemMode); action = "AirPods armed · " + stemMode.instruction }
+        do { try stems.arm(mode: stemMode); action = "AirPods controls without auto-reclaim on · " + stemMode.instruction }
         catch { action = error.localizedDescription; armIssue = action }
         trace(stems.isArmed ? action : "Could not arm")
         route()
@@ -439,11 +439,11 @@ final class Controller {
             return
         }
         if waitingForAirPods {
-            lost("AirPods return canceled · Stem controls off")
+            lost("AirPods return canceled · AirPods controls off")
             return
         }
         if exclusive {
-            lost("Auto reclaim ended · Stem controls off")
+            lost("Auto reclaim ended · AirPods controls off")
             return
         }
         guard canArmExclusive else { return }
@@ -457,7 +457,7 @@ final class Controller {
     private func requestControls(_ controls: ExclusiveControls?, returningTo output: AirPodsRoute? = nil,
                                  keepBudget: Bool = false, reason: String? = nil) {
         armIssue = nil
-        let name = controls.map { $0.live ? "Hands-free" : "Exclusive practice" } ?? "Basic controls"
+        let name = controls.map { $0.live ? "AirPods controls" : "Dry run controls" } ?? "AirPods controls without auto-reclaim"
         do {
             try stems.arm(mode: stemMode, controls: controls, returningTo: output, keepBudget: keepBudget)
             controlsChangedAt = now
@@ -466,21 +466,21 @@ final class Controller {
                 keepHandsFree = true
                 endRearmWatch()
             }
-            reclaimStatus = handsFree ? "Hands-free armed · No time limit" : "Watching media controls · Practice only"
-            action = name + " armed · " + stemMode.instruction
+            reclaimStatus = handsFree ? "AirPods controls on · Auto-reclaim on" : "Dry run controls on · Voice stays off"
+            action = name + " on · " + stemMode.instruction
             if let reason { trace(reason + " · " + name + " rearmed · Wait 1s") }
             trace(name + " · requested Now Playing")
             if let controls, let deadline = controls.practiceDeadline {
                 DispatchQueue.main.asyncAfter(deadline: .now() + max(0, deadline - now)) { [weak self, weak controls] in
                     guard let self, let controls,
                           self.stems.controls === controls || self.pendingReturn?.controls === controls else { return }
-                    self.lost("Exclusive practice expired · Stem controls off")
+                    self.lost("Dry run controls ended after 10 min · AirPods controls off")
                 }
             }
         } catch {
             action = error.localizedDescription
             armIssue = action
-            trace(name + " unavailable · Stem controls off")
+            trace(name + " unavailable · AirPods controls off")
         }
         route()
         update()
@@ -492,10 +492,10 @@ final class Controller {
         let safe = !externalVoice && idleStatus != .failed &&
             (phase == .idle || (phase == .live && !micUnverified))
         guard resumeOnReturn, safe, !uid.isEmpty else {
-            lost("Output changed. Check voice and rearm.", issue: true)
+            lost("Sound output changed. Check voice, then turn AirPods controls back on.", issue: true)
             return
         }
-        lost("AirPods away · Stem controls off", rearm: true)
+        lost("AirPods away · AirPods controls off", rearm: true)
         pendingReturn = AirPodsReturn(uid: uid, controls: previous)
         if !hasSession { watchForReturn() }
         update()
@@ -520,7 +520,7 @@ final class Controller {
                     guard reading.quiet else {
                         self.idleStatus = Self.idleStatus(for: reading)
                         self.lost(reading.open ? "Check Skydive before rearming." :
-                            "Skydive closed · Open it and rearm.", issue: true)
+                            "Skydive closed · Open it, then turn AirPods controls back on.", issue: true)
                         return
                     }
                     self.idleStatus = .quiet
@@ -528,7 +528,7 @@ final class Controller {
                 }
             }
         }
-        if !watching { lost("Can’t watch AirPods output. Rearm manually.", issue: true) }
+        if !watching { lost("Can’t watch the AirPods output. Turn AirPods controls back on yourself.", issue: true) }
     }
 
     private func resumeControls(_ wait: AirPodsReturn, _ output: AirPodsRoute) {
@@ -846,7 +846,7 @@ final class Controller {
         guard handsFree else { return }
         restoreAudio()
         stems.disarm()
-        trace("Hands-free disarmed · Stem controls off")
+        trace("AirPods controls off")
         route()
     }
     func start(_ via: String, briefTest: Bool = false, command: StemCommand? = nil) {
@@ -855,12 +855,12 @@ final class Controller {
         if let controls = stems.controls {
             guard controls.permitsStart(practice: testOnly, command: command, brief: briefTest) else { return }
             guard canArmExclusive else {
-                lost("Check Accessibility and Bluetooth mute stop · Stem controls off")
+                lost("Check Accessibility · AirPods controls off")
                 return
             }
             if controls.live {
                 guard Sky.running != nil else {
-                    lost("Open Skydive and check voice before arming hands-free")
+                    lost("Open Skydive with voice off, then turn AirPods controls on.")
                     return
                 }
                 controls.setBusy(true)
@@ -868,7 +868,7 @@ final class Controller {
         }
         stems.squeeze?.cancel()
         history = [via]
-        let kind = handsFree ? "Hands-free" : (briefTest ? "2s test" : (testOnly ? "Practice" : "Live"))
+        let kind = handsFree ? "AirPods controls" : (briefTest ? "2s test" : (testOnly ? "Dry run" : "Live"))
         trace("\(kind) start · \(via) · \(stemMode.rawValue) · Bluetooth option \(bluetoothStop) · motion \(motion)")
         lastRoute = ""
         lastReading = ""
@@ -879,8 +879,8 @@ final class Controller {
             simulated = true
             stems.controls?.setBusy(true)
             let practiceLimit = 15
-            state = "Practice · talking"
-            info = "Mic off · Practice ends in \(practiceLimit)s. Squeeze once or press Practice stop."
+            state = "Dry run · talking"
+            info = "Mic off · Ends in \(practiceLimit)s. Squeeze once or click Stop dry run."
             startCue()
             if motion { nod.start() }
             simulateID += 1
@@ -900,7 +900,7 @@ final class Controller {
         state = "Starting voice…"
         clearTaskCheck()
         idleStatus = .unchecked
-        info = "Wait for the high chime."
+        info = "Wait for the rising chime."
         startedAt = now
         brief = briefTest
         lastSignal = ""
@@ -996,11 +996,11 @@ final class Controller {
     func stop(_ via: String, force: Bool = false) {
         stems.squeeze?.cancel()
         if simulated {
-            trace("Practice stop · \(via)")
+            trace("Dry run stop · \(via)")
             stemRouter.blockRestarts(at: now)
             stems.controls?.setBusy(false)
             simulated = false; nod.stop(); simulateID += 1
-            state = "Practice · stopped"; action = "Practice · " + (history + [via]).joined(separator:" → ")
+            state = "Dry run · stopped"; action = "Dry run · " + (history + [via]).joined(separator:" → ")
             info = "No voice command was sent."
             stopCue(via == "Practice timeout" ? "Timeout" : "Pop"); update(); return
         }

@@ -4,7 +4,7 @@ enum StemMode: String, CaseIterable {
     case separate, toggle
 
     var title: String {
-        self == .separate ? "Double to start, single to stop" : "Single squeeze to toggle"
+        self == .separate ? "Double squeeze starts, single squeeze stops" : "Single squeeze starts and stops"
     }
     var instruction: String {
         self == .separate ? "Double squeeze to start" : "Single squeeze to start"
@@ -25,8 +25,6 @@ enum StemCommand: String {
 /// main thread and must decide synchronously whether to consume the command.
 final class ExclusiveControls {
     static let seconds = 600
-    static let title = "Try AirPods · \(seconds / 60)m"
-    static let liveTitle = "Arm hands-free"
     let live: Bool
     let mode: StemMode
     let practiceDeadline: Double?
@@ -47,8 +45,9 @@ final class ExclusiveControls {
 
     func permitsStart(practice: Bool, command: StemCommand?, brief: Bool) -> Bool {
         guard !brief, practice != live else { return false }
-        // Practice can also be entered from its button or shortcut.
-        guard let command else { return practice }
+        // Buttons and keyboard shortcuts can start a session whenever the
+        // controls are on. Only a media command must match the gesture.
+        guard let command else { return true }
         return mode.starts(command)
     }
 
