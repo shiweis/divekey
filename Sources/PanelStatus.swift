@@ -24,20 +24,20 @@ struct PanelStatus {
                 ? "Wait for listening to be confirmed before speaking." : c.info
         } else if c.hasSession {
             kind = .practice
-            title = "Practicing"
-            detail = "No voice command sent. Practice ends in 15 seconds or when you stop."
+            title = "Dry run"
+            detail = "Voice stays off. Ends in 15 seconds or when you stop."
         } else if c.idleStatus == .failed {
             kind = .caution
             title = c.state
             detail = c.info
         } else if c.testOnly {
             kind = .idle
-            title = "Practice ready"
-            detail = "Test gestures and cues for 15 seconds. Practice never starts Skydive or opens the mic."
+            title = "Dry run on"
+            detail = "Squeezes, shortcuts and buttons play the chimes but never touch Skydive or the mic."
         } else if !trusted {
             kind = .caution
-            title = "Access needed"
-            detail = "Allow DiveKey in System Settings to control Skydive. You can still use Practice."
+            title = "Accessibility needed"
+            detail = "Allow DiveKey in System Settings so it can start and stop Skydive voice."
         } else if c.taskWarning {
             kind = .caution
             title = "Check task"
@@ -53,21 +53,21 @@ struct PanelStatus {
                     "Double-squeeze to talk. Squeeze once to stop. Wait a second between sessions."
             } else {
                 detail = sound ? "Wait for the rising chime before speaking. Stop Voice leaves your task running." :
-                    "Sound cues are off. Watch for Voice on before speaking."
+                    "Sounds are off. Watch for Voice on before speaking."
             }
         } else if c.idleStatus == .closed {
             kind = .idle
             title = "Skydive closed"
-            detail = c.handsFree ? "Open Skydive before your next squeeze. Hands-free won’t open it." :
-                "Start Voice opens Skydive. To arm hands-free, open Skydive first."
+            detail = c.handsFree ? "Open Skydive before your next squeeze. A squeeze won’t open it." :
+                "Start Voice opens Skydive. To turn on AirPods controls, open Skydive first."
         } else if c.idleStatus == .unavailable {
             kind = .caution
             title = "Check Skydive"
-            detail = "Check the Session menu in Skydive, then use Diagnostics to refresh status."
+            detail = "Check the Session menu in Skydive, then click Check Skydive in Diagnostics."
         } else {
             kind = .idle
-            title = "Live mode"
-            detail = "Check Skydive before starting. It can hear you, see the screen and take actions."
+            title = "Voice off"
+            detail = "When voice is on, Skydive can hear you, see the screen and take actions."
         }
     }
 }

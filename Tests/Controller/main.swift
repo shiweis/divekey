@@ -1611,7 +1611,8 @@ do {
     c.handsFreeChoiceChanged = { saved.append($0) }
     c.setup()
     c.setTest(false)
-    expect(!c.bluetoothStop && !c.keepHandsFree)
+    expect(c.bluetoothStop && !c.keepHandsFree) // The mute stop is on by default.
+    c.bluetoothStop = false
     c.restoreHandsFree()
     expect(c.bluetoothStop && c.keepHandsFree && c.rearmPending && saved == [true])
     c.resume("Launch")
