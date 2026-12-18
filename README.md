@@ -38,7 +38,7 @@ The [guide](docs/GUIDE.md) covers hands-free mode, every setting and troubleshoo
 
 - While voice is on, Skydive can hear you, see your screen and take actions. Check that voice stopped when it matters. If in doubt, choose **Session → Stop Voice** in Skydive.
 - With the default gesture armed, any Next media command can start voice, including one from a keyboard media key.
-- AirPods controls turn off when the Mac or its display sleeps, when the screen locks and when DiveKey quits. Arm them again afterwards.
+- AirPods controls turn off when the Mac or its display sleeps, when the screen locks and when DiveKey quits. Hands-free comes back by itself once the Mac is in use again, AirPods are its sound output and Skydive is open with voice off. Arm Basic stem controls and the Practice test again yourself.
 - DiveKey depends on Skydive's menu names and on macOS behavior that Apple does not document. An update to either can break a feature. Optional features switch themselves off when their signal disappears.
 
 ## Privacy

@@ -91,10 +91,10 @@ final class Dashboard: NSView {
         guidance = label("", 24, 72, 416, 35, lines: 2)
         rule(109)
         resumeOnReturn = button("Resume on return", 22, 117, 175, #selector(App.setResumeOnReturn), check: true)
-        resumeOnReturn.toolTip = "Resume armed controls when the same AirPods return. Voice stays off until a new start command. Lock or sleep cancels the wait."
+        resumeOnReturn.toolTip = "Resume armed controls when the same AirPods return. Voice stays off until a new start command. Lock or sleep ends the wait, but hands-free still rearms afterwards."
         label("Restore controls when the same AirPods return to this Mac.", 201, 113, 239, 32, size: 12, lines: 2)
         bluetoothStop = button("Stop on mute press", 22, 151, 175, #selector(App.setBluetoothStop), check: true)
-        bluetoothStop.toolTip = "Required for hands-free. Uses filtered Bluetooth logs only while voice is active and stem controls are armed. Resets on quit."
+        bluetoothStop.toolTip = "Required for hands-free. Uses filtered Bluetooth logs only while voice is active and stem controls are armed. Resets on quit unless hands-free is armed."
         label("Detect call mute in the Bluetooth log. Required for hands-free.", 201, 147, 239, 32, size: 12, lines: 2)
         lowerAudio = button("Dim other audio", 22, 185, 175, #selector(App.setLowerAudio), check: true)
         lowerAudio.toolTip = "Soften music, videos and alerts on the armed AirPods. Fade them back in after you stop. Resets on quit."
@@ -262,6 +262,7 @@ final class Dashboard: NSView {
             : "Basic mode uses a silent player without automatic reclaim. Any Next can start a session. Double nod uses headphone motion."
         if waiting { stemHint.stringValue = "Waiting for your AirPods. Choose Cancel rearming in Controls to change modes." }
         else if c.exclusive { stemHint.stringValue = "Hands-free manages the stems. Disarm in Controls to use basic mode. Double nod uses headphone motion." }
+        else if c.rearmPending { stemHint.stringValue = "Hands-free will rearm by itself. Arming basic controls cancels that." }
         else if !airPods { stemHint.stringValue = "Select AirPods as output to use basic controls without automatic reclaim. Double nod uses headphone motion." }
         if let issue = c.armIssue { stemHint.stringValue = issue }
         stemHint.textColor = toggle || c.armIssue != nil ? .systemOrange : .secondaryLabelColor
@@ -271,7 +272,8 @@ final class Dashboard: NSView {
         result.stringValue = c.lastCheck
         event.stringValue = "Last action   " + c.action
         routing.stringValue = waiting ? "Waiting for the same AirPods as Mac output" : c.exclusive ? c.reclaimStatus :
-            (c.stems.isArmed ? "Stem controls on · Automatic reclaim off" : "Stem controls off")
+            (c.stems.isArmed ? "Stem controls on · Automatic reclaim off" :
+                (c.rearmPending ? "Stem controls off · Hands-free rearms when ready" : "Stem controls off"))
         for label in [result!, event!, routing!] { label.toolTip = label.stringValue }
         trial.isEnabled = !busy && !waiting && !c.externalVoice && trusted && !c.exclusive && !c.testOnly
         testHint.stringValue = c.testOnly ? "Turn off Practice only to test real voice. Skydive can hear you, see and act." :
@@ -301,6 +303,26 @@ final class Dashboard: NSView {
             exclusive.isEnabled = true
             hint = practice ? "Gestures will work again when these AirPods return to Mac output. Practice keeps voice off." :
                 "Controls will resume when these AirPods return. " + risk
+        } else if c.rearmPending {
+            readiness.stringValue = "Hands-free paused"
+            exclusive.title = "Cancel rearming"
+            exclusive.toolTip = "Keep hands-free off until you arm it again."
+            exclusive.isEnabled = true
+            if !trusted {
+                hint = "Allow Accessibility to rearm hands-free."
+            } else if practice {
+                hint = "Turn off Practice only to rearm hands-free."
+            } else if c.hasSession {
+                hint = "Hands-free rearms when this session ends."
+            } else if !airPods {
+                hint = "Hands-free rearms when AirPods are the Mac’s sound output. Buttons and shortcuts still work."
+            } else if closed {
+                hint = "Hands-free rearms when Skydive is open with voice off. DiveKey won’t open it."
+            } else if c.externalVoice || c.idleStatus == .unavailable {
+                hint = "Hands-free rearms once Skydive is quiet. Use Check status in Diagnostics."
+            } else {
+                hint = c.armIssue ?? "Rearming hands-free. Wait for the filled D before squeezing."
+            }
         } else if c.stems.squeeze?.available == false {
             hint = "Single-squeeze starts unavailable. Stops still work. Disarm and try double squeeze."
         } else if c.handsFree {
@@ -325,7 +347,7 @@ final class Dashboard: NSView {
         } else if !c.bluetoothStop {
             hint = "Enable Stop on mute press to arm hands-free. " + risk
         } else {
-            hint = risk + " Hands-free stays armed between sessions."
+            hint = risk + " Hands-free stays on across sessions, sleep and restarts."
         }
         guidance.stringValue = hint
         guidance.textColor = toggle && !practice && airPods ? .systemOrange : .secondaryLabelColor
@@ -336,7 +358,8 @@ final class Dashboard: NSView {
         if !allow.isHidden {
             shortcuts.stringValue = "Required for live voice. Practice works without it."
         } else if c.waitingForAirPods {
-            shortcuts.stringValue = "Locking or sleeping the Mac cancels rearming."
+            shortcuts.stringValue = c.keepHandsFree ? "Hands-free also rearms after sleep, lock or a restart." :
+                "Locking or sleeping the Mac cancels rearming."
         } else if c.handsFree {
             shortcuts.stringValue = "Automatic reclaim on   ·   Start with either AirPod"
         } else if c.motion && c.hasSession {
