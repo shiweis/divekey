@@ -318,6 +318,8 @@ final class Dashboard: NSView {
                 hint = "Hands-free rearms when AirPods are the Mac’s sound output. Buttons and shortcuts still work."
             } else if closed {
                 hint = "Hands-free rearms when Skydive is open with voice off. DiveKey won’t open it."
+            } else if c.idleStatus == .closed {
+                hint = "Hands-free rearms when Skydive finishes opening. Switching to Skydive checks again."
             } else if c.externalVoice || c.idleStatus == .unavailable {
                 hint = "Hands-free rearms once Skydive is quiet. Use Check status in Diagnostics."
             } else {
