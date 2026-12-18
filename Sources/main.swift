@@ -174,8 +174,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// would start voice instead.
     private func airPodsConnected() {
         guard c.offersControls else { return }
-        c.record("AirPods connected · Asked about AirPods controls")
-        prompt.show(below: promptAnchor) { [weak self] answer in self?.answerPrompt(answer) }
+        let airPods = StemInput.outputSaysAirPods
+        c.record((airPods ? "AirPods" : "Headphones") + " connected · Asked about AirPods controls")
+        prompt.show(below: promptAnchor, airPods: airPods) { [weak self] answer in self?.answerPrompt(answer) }
     }
     /// Where the prompt appears: under the status badge beside Skydive's
     /// panel while it's shown, else under the menu bar icon while it's

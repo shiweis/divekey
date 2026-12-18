@@ -193,16 +193,26 @@ test("a closed reading has no voice, no quiet state and a plain summary") {
     expect(closed.press(true) == .notSent && closed.press(false) == .notSent && closed.pressTaskStop() == .notSent)
 }
 
-// MARK: AirPods matching and the silent player
+// MARK: Headphone matching and the silent player
 
-test("only Bluetooth devices named or modeled AirPods count as AirPods") {
-    let bt = kAudioDeviceTransportTypeBluetooth, le = kAudioDeviceTransportTypeBluetoothLE
-    expect(StemInput.looksLikeAirPods(transport: bt, name: "Sam’s AirPods Pro", model: ""))
-    expect(StemInput.looksLikeAirPods(transport: le, name: "airpods", model: ""))
-    expect(StemInput.looksLikeAirPods(transport: bt, name: "Kitchen", model: "AirPods Pro"))
-    expect(!StemInput.looksLikeAirPods(transport: bt, name: "Beats Studio", model: "Beats"))
-    expect(!StemInput.looksLikeAirPods(transport: kAudioDeviceTransportTypeUSB, name: "AirPods", model: "AirPods"))
-    expect(!StemInput.looksLikeAirPods(transport: kAudioDeviceTransportTypeBuiltIn, name: "MacBook Pro Speakers", model: ""))
+test("any Bluetooth audio device counts as headphones, and nothing else does") {
+    expect(StemInput.isHeadphones(transport: kAudioDeviceTransportTypeBluetooth))
+    expect(StemInput.isHeadphones(transport: kAudioDeviceTransportTypeBluetoothLE))
+    for other in [kAudioDeviceTransportTypeUSB, kAudioDeviceTransportTypeBuiltIn, kAudioDeviceTransportTypeAirPlay,
+                  kAudioDeviceTransportTypeHDMI, kAudioDeviceTransportTypeVirtual, kAudioDeviceTransportTypeAggregate,
+                  kAudioDeviceTransportTypeUnknown] {
+        expect(!StemInput.isHeadphones(transport: other))
+    }
+}
+
+test("only AirPods get AirPods wording when headphones connect") {
+    expect(StemInput.looksLikeAirPods(name: "Sam’s AirPods Pro", model: ""))
+    expect(StemInput.looksLikeAirPods(name: "airpods", model: ""))
+    expect(StemInput.looksLikeAirPods(name: "Kitchen", model: "AirPods Pro")) // Renamed AirPods.
+    expect(!StemInput.looksLikeAirPods(name: "Beats Studio", model: "Beats"))
+    let airPods = AirPodsPrompt.text(airPods: true), other = AirPodsPrompt.text(airPods: false)
+    expect(airPods.title == "AirPods connected" && airPods.message.contains("squeezes"))
+    expect(other.title == "Headphones connected" && !other.message.contains("squeeze") && other.message.contains("play/pause"))
 }
 
 test("the silent loop is one second of 16-bit mono PCM zeros") {

@@ -1,13 +1,19 @@
 import AppKit
 
-/// Asks whether to turn on AirPods controls when AirPods connect. A small
-/// panel under an anchor such as the menu bar icon, or in the top right
-/// corner without one. It never takes focus from the app in front, and
-/// DiveKey closes it once the question no longer applies.
+/// Asks whether to turn on AirPods controls when AirPods or other Bluetooth
+/// headphones connect. A small panel under an anchor such as the menu bar
+/// icon, or in the top right corner without one. It never takes focus from
+/// the app in front, and DiveKey closes it once the question no longer applies.
 final class AirPodsPrompt: NSObject {
     enum Answer { case turnOn, notNow, never }
-    static let title = "AirPods connected"
-    static let message = "Turn on AirPods controls? Your squeezes will go to Skydive instead of your music."
+    /// Other headphones get their own words: "squeeze" only fits AirPods.
+    static func text(airPods: Bool) -> (title: String, message: String) {
+        airPods ? ("AirPods connected", "Turn on AirPods controls? Your squeezes will go to Skydive instead of your music.")
+            : ("Headphones connected",
+               "Turn on AirPods controls? Their play/pause button will go to Skydive instead of your music.")
+    }
+    private var title = ""
+    private var message = ""
     private static let width: CGFloat = 340
     private static let inset: CGFloat = 16
     private var panel: NSPanel?
@@ -15,9 +21,10 @@ final class AirPodsPrompt: NSObject {
     var isShown: Bool { panel != nil }
 
     /// `anchor` is a visible rectangle in screen coordinates.
-    func show(below anchor: NSRect?, reply: @escaping (Answer) -> Void) {
+    func show(below anchor: NSRect?, airPods: Bool, reply: @escaping (Answer) -> Void) {
         close()
         self.reply = reply
+        (title, message) = Self.text(airPods: airPods)
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 100),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         panel.isFloatingPanel = true
@@ -33,12 +40,12 @@ final class AirPodsPrompt: NSObject {
         let content = makeContent()
         panel.contentView = content
         panel.setContentSize(content.fittingSize)
-        panel.setAccessibilityLabel(Self.title)
+        panel.setAccessibilityLabel(title)
         place(panel, below: anchor)
         panel.orderFrontRegardless()
         self.panel = panel
         NSAccessibility.post(element: panel, notification: .announcementRequested, userInfo: [
-            .announcement: Self.title + ". " + Self.message,
+            .announcement: title + ". " + message,
             .priority: NSAccessibilityPriorityLevel.high.rawValue
         ])
     }
@@ -64,13 +71,13 @@ final class AirPodsPrompt: NSObject {
         let icon = NSImageView(image: NSApp.applicationIconImage)
         icon.imageScaling = .scaleProportionallyUpOrDown
         icon.setAccessibilityElement(false)
-        let title = NSTextField(labelWithString: Self.title)
-        title.font = .systemFont(ofSize: 13, weight: .semibold)
-        let message = NSTextField(wrappingLabelWithString: Self.message)
-        message.font = .systemFont(ofSize: 12)
-        message.textColor = .secondaryLabelColor
-        message.preferredMaxLayoutWidth = inner - 48
-        let text = NSStackView(views: [title, message])
+        let heading = NSTextField(labelWithString: title)
+        heading.font = .systemFont(ofSize: 13, weight: .semibold)
+        let body = NSTextField(wrappingLabelWithString: message)
+        body.font = .systemFont(ofSize: 12)
+        body.textColor = .secondaryLabelColor
+        body.preferredMaxLayoutWidth = inner - 48
+        let text = NSStackView(views: [heading, body])
         text.orientation = .vertical
         text.alignment = .leading
         text.spacing = 2
@@ -102,11 +109,11 @@ final class AirPodsPrompt: NSObject {
         background.state = .active
         background.maskImage = Self.rounded(12)
         background.addSubview(stack)
-        for view in [icon, message, buttons] as [NSView] { view.translatesAutoresizingMaskIntoConstraints = false }
+        for view in [icon, body, buttons] as [NSView] { view.translatesAutoresizingMaskIntoConstraints = false }
         NSLayoutConstraint.activate([
             icon.widthAnchor.constraint(equalToConstant: 36),
             icon.heightAnchor.constraint(equalToConstant: 36),
-            message.widthAnchor.constraint(equalToConstant: inner - 48),
+            body.widthAnchor.constraint(equalToConstant: inner - 48),
             buttons.widthAnchor.constraint(equalToConstant: inner),
             stack.topAnchor.constraint(equalTo: background.topAnchor),
             stack.bottomAnchor.constraint(equalTo: background.bottomAnchor),

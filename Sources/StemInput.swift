@@ -20,9 +20,16 @@ final class StemInput: NSObject, AVAudioPlayerDelegate {
     var armedOutput: AudioDeviceID? { player?.isPlaying == true && validRoute ? output : nil }
     private(set) var controls: ExclusiveControls?
     private(set) var squeeze: SingleSqueeze?
+    // "AirPods" in these names means the selected Bluetooth headphones:
+    // AirPods or any other Bluetooth audio device.
     static var airPodsOutputID: AudioDeviceID? {
         let device = defaultDevice(kAudioHardwarePropertyDefaultOutputDevice)
-        return isAirPods(device) ? device : nil
+        return isHeadphones(device) ? device : nil
+    }
+    /// Whether the selected headphones say AirPods, for wording only.
+    static var outputSaysAirPods: Bool {
+        guard let device = airPodsOutputID else { return false }
+        return looksLikeAirPods(name: name(device), model: name(device, kAudioObjectPropertyModelName))
     }
     static var airPodsSelected: Bool { airPodsOutputID != nil }
     static var airPodsRoute: AirPodsRoute? {
@@ -31,7 +38,7 @@ final class StemInput: NSObject, AVAudioPlayerDelegate {
     }
     static var outputName: String { name(defaultDevice(kAudioHardwarePropertyDefaultOutputDevice)) }
     static var inputName: String { name(defaultDevice(kAudioHardwarePropertyDefaultInputDevice)) }
-    var airPodsInputSelected: Bool { Self.isAirPods(Self.defaultDevice(kAudioHardwarePropertyDefaultInputDevice)) }
+    var airPodsInputSelected: Bool { Self.isHeadphones(Self.defaultDevice(kAudioHardwarePropertyDefaultInputDevice)) }
 
     /// Treat the output control as a hint about the Bluetooth mode. It does
     /// not measure sound at the ear. Never set the call or media volume.
@@ -78,7 +85,7 @@ final class StemInput: NSObject, AVAudioPlayerDelegate {
     }
     var routeSummary: String {
         let input = Self.defaultDevice(kAudioHardwarePropertyDefaultInputDevice)
-        let kind = input == kAudioObjectUnknown ? "unknown" : (Self.isAirPods(input) ? "AirPods" : "other")
+        let kind = input == kAudioObjectUnknown ? "unknown" : (Self.isHeadphones(input) ? "Bluetooth" : "other")
         let route = !isArmed ? "disarmed" : (validRoute ? "AirPods" : "lost")
         return "Output \(route) · default input \(kind) · player \(player?.isPlaying == true ? "on" : "off")"
     }
@@ -101,7 +108,7 @@ final class StemInput: NSObject, AVAudioPlayerDelegate {
         precondition(Thread.isMainThread)
         guard !isArmed else { return }
         guard let device = Self.airPodsOutputID else {
-            throw Failure("Select your AirPods as the Mac’s sound output first. The device name or model must contain AirPods.")
+            throw Failure("Select your AirPods or other Bluetooth headphones as the Mac’s sound output first.")
         }
         let uid = Self.deviceUID(device)
         if let expected, device != expected.device || uid != expected.uid {
@@ -249,7 +256,7 @@ final class StemInput: NSObject, AVAudioPlayerDelegate {
 
     private var validRoute: Bool {
         Self.defaultDevice(kAudioHardwarePropertyDefaultOutputDevice) == output
-            && Self.isAirPods(output)
+            && Self.isHeadphones(output)
             && (outputUID == nil || Self.deviceUID(output) == outputUID)
     }
 
@@ -385,17 +392,21 @@ final class StemInput: NSObject, AVAudioPlayerDelegate {
         return value.takeRetainedValue() as String
     }
 
-    private static func isAirPods(_ id: AudioDeviceID) -> Bool {
+    private static func isHeadphones(_ id: AudioDeviceID) -> Bool {
         guard id != kAudioObjectUnknown, read(id, kAudioDevicePropertyDeviceIsAlive) == 1 else { return false }
-        return looksLikeAirPods(transport: read(id, kAudioDevicePropertyTransportType),
-                                name: name(id), model: name(id, kAudioObjectPropertyModelName))
+        return isHeadphones(transport: read(id, kAudioDevicePropertyTransportType))
     }
 
-    // A live Bluetooth device whose name or model says AirPods. Renamed
-    // AirPods still match by model. Wired and USB devices never match.
-    static func looksLikeAirPods(transport: UInt32, name: String, model: String) -> Bool {
-        guard transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
-        else { return false }
-        return name.localizedCaseInsensitiveContains("AirPods") || model.localizedCaseInsensitiveContains("AirPods")
+    // Any live Bluetooth audio device. AirPods, Beats and other Bluetooth
+    // headphones send the same media commands. Wired, USB, built-in and
+    // AirPlay outputs never match: the controls are for a headset's own
+    // buttons, and single-squeeze starts need a Bluetooth command.
+    static func isHeadphones(transport: UInt32) -> Bool {
+        transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
+    }
+
+    // Renamed AirPods still match by model.
+    static func looksLikeAirPods(name: String, model: String) -> Bool {
+        name.localizedCaseInsensitiveContains("AirPods") || model.localizedCaseInsensitiveContains("AirPods")
     }
 }
