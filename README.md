@@ -4,7 +4,7 @@ Control Skydive on your Mac from your AirPods. Squeeze once to start talking. Sq
 
 [Skydive](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac) is the part of ChatGPT for Mac that carries out tasks in your apps by voice or typing. DiveKey is a free, open-source menu bar app that puts its voice controls on your AirPods. It is an independent project with no affiliation to OpenAI or Apple.
 
-**Status: early preview · 0.1.28.** There is no download yet. You can [build it from source](#build-and-test). The AirPods features are experimental. Hardware tests so far used AirPods Pro 2.
+**Status: early preview · 0.1.28.** There is no download yet. You can [build it from source](#build-and-test). The AirPods features are experimental. DiveKey works with AirPods, but so far it has been tested only on AirPods Pro 2. Other AirPods models should work the same way and haven’t been confirmed yet. See [Tested devices](docs/GUIDE.md#tested-devices).
 
 ## What it does
 
@@ -21,7 +21,7 @@ Control Skydive on your Mac from your AirPods. Squeeze once to start talking. Sq
 
 - An Apple silicon Mac with macOS 26 or later
 - ChatGPT for Mac with Skydive, with its menus in English. Skydive is limited to some ChatGPT plans.
-- AirPods for the squeeze gestures. Keyboard shortcuts and the window work without them.
+- AirPods for the squeeze gestures, tested on AirPods Pro 2. Other Bluetooth headphones aren’t supported for them yet. Keyboard shortcuts and the window work with any headphones or none. See [Tested devices](docs/GUIDE.md#tested-devices).
 - [Accessibility permission](docs/GUIDE.md#turn-on-accessibility) for live use, so DiveKey can choose Start Voice and Stop Voice in Skydive's Session menu
 - An administrator account for AirPods controls, which read the live system log. See [Permissions](docs/GUIDE.md#permissions).
 
@@ -65,7 +65,7 @@ Two optional diagnostics build with `./build-stem-probe.sh` ([AirPods probe](Too
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for local checks and how to report a bug without sharing private data. Report security issues [privately](SECURITY.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for local checks and how to report a bug without sharing private data. If you try DiveKey with AirPods other than AirPods Pro 2, [report your device](https://github.com/shiweis/divekey/issues/new?template=device.yml), whether it worked or not. Report security issues [privately](SECURITY.md).
 
 ## License
 

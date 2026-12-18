@@ -20,7 +20,7 @@ body:
       label: When did this happen?
       options:
         - Setup or idle
-        - Practice
+        - Dry run
         - Two-second live voice test
         - Live voice
         - Unsure
@@ -44,4 +44,4 @@ body:
     attributes:
       label: Optional event summary
       description: Summarize the relevant action and result in your own words. Keep the full trace private.
-      placeholder: Media Next started Practice. No Pause arrived. Practice timed out.
+      placeholder: Media Next started a dry run. No Pause arrived. The dry run timed out.

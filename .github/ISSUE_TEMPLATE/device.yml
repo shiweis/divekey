@@ -1,0 +1,60 @@
+name: Report a device
+description: Tell us whether DiveKey works with your AirPods or other headphones.
+title: "Device: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing. DiveKey has been tested only on AirPods Pro 2, so every report helps, including "it didn't work". [Tested devices](https://github.com/shiweis/divekey/blob/main/docs/GUIDE.md#tested-devices) lists what we know so far.
+
+        Start with a dry run (**Diagnostics → Advanced → Dry run**), so Skydive and the microphone stay off. Live voice is optional. If voice may still be on, use **Session → Stop Voice** in Skydive.
+
+        Issues are public. Give the model, such as "AirPods 4", not your device's name. Leave out serial numbers, recordings, screenshots and raw logs.
+  - type: input
+    id: device
+    attributes:
+      label: Headphones
+      description: Model and generation, plus the firmware version if you know it. The Mac shows it in the headphones' Bluetooth details.
+      placeholder: AirPods Max, firmware 6F25
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: DiveKey, macOS and the Mac model.
+      placeholder: DiveKey 0.1.28, macOS 27.2.1, MacBook Air with M3
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Did it work?
+      options:
+        - "Yes"
+        - Partly
+        - "No"
+        - AirPods controls wouldn't turn on
+    validations:
+      required: true
+  - type: checkboxes
+    id: worked
+    attributes:
+      label: What worked?
+      description: Check each one you tried and saw work. Leave the rest unchecked.
+      options:
+        - label: AirPods controls turned on with these headphones as the Mac's sound output
+        - label: Single squeeze started and stopped a dry run
+        - label: Double squeeze started a dry run, and a single squeeze stopped it
+        - label: Taking out an earbud, or taking off the headphones, while idle didn't start anything
+        - label: A squeeze stopped live voice
+        - label: The mute press stopped live voice
+        - label: Double nod stopped a dry run
+  - type: textarea
+    id: notes
+    attributes:
+      label: What did you do and what happened?
+      description: Name the press you used, such as pressing the stem, a double-tap or pressing the Digital Crown, and what DiveKey did. If something was ignored, summarize the matching Event log lines in your own words.
+      placeholder: Pressing the stem once did nothing. Event log said "No matching Bluetooth squeeze". Double squeeze worked.
+    validations:
+      required: true

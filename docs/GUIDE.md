@@ -1,6 +1,6 @@
 # DiveKey guide
 
-Setup, every control and the limits of each feature. For a short overview and build steps, see the [README](../README.md). What our hardware tests showed is in the [findings log](FINDINGS.md). Live use requires an Apple silicon Mac, macOS 26 or later and an English Skydive Session menu. The AirPods integration is experimental. Initial hardware tests used AirPods Pro 2.
+Setup, every control and the limits of each feature. For a short overview and build steps, see the [README](../README.md). What our hardware tests showed is in the [findings log](FINDINGS.md). Live use requires an Apple silicon Mac, macOS 26 or later and an English Skydive Session menu. The AirPods integration is experimental and has been tested only on AirPods Pro 2. See [Tested devices](#tested-devices).
 
 ## Start here
 
@@ -163,6 +163,28 @@ Without AirPods controls, use the displayed hold-to-talk shortcut (usually **Con
 **Live voice outside the two-second test has no fixed cutoff.** With **Play sounds** on, DiveKey plays one soft beep a minute after it detects that Skydive is ready to listen. Launch time is excluded. The beep requires a fresh indication of listening or continued access to Stop Voice without a conflicting signal. It plays once per session and leaves the microphone on. This applies to both gesture modes, the buttons and the keyboard shortcuts. If a stop gesture misses, click **Stop Voice** in DiveKey or choose **Session → Stop Voice** in Skydive.
 
 Single squeeze is the default. A Pause or Play/Pause without a matching Bluetooth command cannot start a session. Play alone never starts voice. Double squeeze is ignored in toggle mode. Wait one second after stopping before starting again. If a deliberate squeeze is ignored, open **Diagnostics → Event log…**. “No matching Bluetooth squeeze” means DiveKey could not verify the command. Turn off AirPods controls and switch to double squeeze if this persists.
+
+## Tested devices
+
+DiveKey works with AirPods. It listens for the standard play/pause and next-track commands that AirPods send to the Mac, so other models should work too. Only one pair has been tested so far.
+
+| Headphones | Status |
+| --- | --- |
+| AirPods Pro 2, firmware 9B47 | Tested on one Mac with macOS 27.2.1: both gestures, taking out an earbud, the mute press, taking the controls back from a music app, lowering other audio and the start chime. See the [findings log](FINDINGS.md). Double nod hasn’t been tested. |
+| Other AirPods, including AirPods Max | Expected to work, not confirmed yet |
+| Other Bluetooth headphones, including Beats | Not supported yet for AirPods controls. **Start Voice** and the keyboard shortcuts work with any headphones. |
+
+**On other AirPods**, use the press that [Apple lists for your model](https://support.apple.com/guide/airpods/devb2c431317/web):
+
+- **AirPods Pro, AirPods (3rd generation) and AirPods 4:** press the stem once for a single squeeze and twice for a double squeeze.
+- **AirPods Max:** press the Digital Crown once or twice.
+- **AirPods (1st and 2nd generation):** there’s no press. A double-tap does what you chose for that earbud in the AirPods settings. Set it to Play/Pause to start and stop voice with the single squeeze gesture. For double squeeze, set one earbud to Next Track to start and the other to Play/Pause to stop.
+
+A single-squeeze start also needs the press to show up in the Mac’s Bluetooth log, which is how DiveKey tells a press from taking out an earbud. That log entry could look different on other models. If DiveKey ignores your press and **Event log…** shows “No matching Bluetooth squeeze”, switch to double squeeze and report it. The [mute press](#mute-press) needs AirPods whose call controls can mute. **Double nod to stop** needs AirPods that report head movement to the Mac.
+
+**Other Bluetooth headphones.** Many have a play/pause button that sends the same command. DiveKey still turns on AirPods controls only when the Mac’s sound output is a Bluetooth device whose name or model contains “AirPods”, because the other checks were built and tested around AirPods. Supporting other headphones needs a code change and people to test it.
+
+**Report a device.** If you try DiveKey with headphones that aren’t listed as tested, [open a device report](https://github.com/shiweis/divekey/issues/new?template=device.yml), whether they worked or not. Start with a dry run, so Skydive and the microphone stay off.
 
 ## What the controls do
 
