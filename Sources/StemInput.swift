@@ -318,7 +318,12 @@ final class StemInput: NSObject, AVAudioPlayerDelegate {
     // Now Playing eligible without a user-space render callback or a timer.
     // It *does* keep the output route active while armed, at a battery cost.
     private static func silentPlayer() throws -> AVAudioPlayer {
-        let rate: UInt32 = 48_000
+        let player = try AVAudioPlayer(data: silentWAV())
+        player.numberOfLoops = -1
+        return player
+    }
+
+    static func silentWAV(rate: UInt32 = 48_000) -> Data {
         let size = rate * 2
         var wav = Data()
         func word<T: FixedWidthInteger>(_ value: T) {
@@ -337,9 +342,7 @@ final class StemInput: NSObject, AVAudioPlayerDelegate {
         wav.append(contentsOf: "data".utf8)
         word(size)
         wav.append(Data(count: Int(size)))
-        let player = try AVAudioPlayer(data: wav)
-        player.numberOfLoops = -1
-        return player
+        return wav
     }
 
     private static let system = AudioObjectID(kAudioObjectSystemObject)
@@ -381,10 +384,15 @@ final class StemInput: NSObject, AVAudioPlayerDelegate {
 
     private static func isAirPods(_ id: AudioDeviceID) -> Bool {
         guard id != kAudioObjectUnknown, read(id, kAudioDevicePropertyDeviceIsAlive) == 1 else { return false }
-        let type = read(id, kAudioDevicePropertyTransportType)
-        guard type == kAudioDeviceTransportTypeBluetooth || type == kAudioDeviceTransportTypeBluetoothLE
+        return looksLikeAirPods(transport: read(id, kAudioDevicePropertyTransportType),
+                                name: name(id), model: name(id, kAudioObjectPropertyModelName))
+    }
+
+    // A live Bluetooth device whose name or model says AirPods. Renamed
+    // AirPods still match by model. Wired and USB devices never match.
+    static func looksLikeAirPods(transport: UInt32, name: String, model: String) -> Bool {
+        guard transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
         else { return false }
-        return name(id).localizedCaseInsensitiveContains("AirPods")
-            || name(id, kAudioObjectPropertyModelName).localizedCaseInsensitiveContains("AirPods")
+        return name.localizedCaseInsensitiveContains("AirPods") || model.localizedCaseInsensitiveContains("AirPods")
     }
 }

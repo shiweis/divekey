@@ -55,6 +55,11 @@ struct PanelStatus {
                 detail = sound ? "Wait for the rising chime before speaking. Stop Voice leaves your task running." :
                     "Sound cues are off. Watch for Voice on before speaking."
             }
+        } else if c.idleStatus == .closed {
+            kind = .idle
+            title = "Skydive closed"
+            detail = c.handsFree ? "Open Skydive before your next squeeze. Hands-free won’t open it." :
+                "Start Voice opens Skydive. To arm hands-free, open Skydive first."
         } else if c.idleStatus == .unavailable {
             kind = .caution
             title = "Check Skydive"

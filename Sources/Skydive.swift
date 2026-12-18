@@ -3,12 +3,67 @@ import ApplicationServices
 import CoreAudio
 import Security
 
+/// The result of reading one accessibility attribute. A missing optional
+/// attribute is normal. Any other error leaves the reading incomplete.
+enum AXLookup {
+    case found(Any)
+    case absent
+    case failed
+}
+
+/// The accessibility reads that the status scan needs. AXUIElement conforms
+/// below. Tests use a synthetic tree.
+protocol SkydiveNode {
+    func lookup(_ attribute: String) -> AXLookup
+}
+
+extension AXUIElement: SkydiveNode {
+    func lookup(_ attribute: String) -> AXLookup {
+        var value: CFTypeRef?
+        switch AXUIElementCopyAttributeValue(Sky.bounded(self), attribute as CFString, &value) {
+        case .success: return value.map { .found($0) } ?? .absent
+        case .attributeUnsupported, .noValue: return .absent
+        default: return .failed
+        }
+    }
+}
+
 enum Sky {
     static let bundle = "com.openai.sky.dive"
     static let start = ["Start Voice", "Start Voice Mode", "Start Listening"]
     static let stop = ["Stop Voice", "Stop Voice Mode", "Stop Listening"]
     static var running: NSRunningApplication? {
         NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first { !$0.isTerminated }
+    }
+
+    // NSWorkspace refreshes its app list on the main run loop, and inspect()
+    // runs on a worker queue. A read there can briefly miss a running Skydive.
+    // Before reporting it closed, ask the kernel whether the last Skydive
+    // process still exists. A reused process ID needs Skydive's executable path.
+    static func resolve(listed: pid_t?, previous: pid_t, isSkydive: (pid_t) -> Bool) -> pid_t? {
+        if let listed, listed > 0 { return listed }
+        return previous > 0 && isSkydive(previous) ? previous : nil
+    }
+    static func isSkydiveProcess(_ pid: pid_t) -> Bool {
+        var path = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        guard kill(pid, 0) == 0 || errno == EPERM,
+              proc_pidpath(pid, &path, UInt32(path.count)) > 0 else { return false }
+        return isSkydiveExecutable(String(cString: path))
+    }
+    static func isSkydiveExecutable(_ path: String) -> Bool {
+        path.hasSuffix("/Skydive.app/Contents/MacOS/Skydive")
+    }
+    // Only inspect() reads or writes this, always on the controller's serial worker queue.
+    private static var lastPID: pid_t = 0
+
+    // An AX messaging timeout applies to one element object, not to its
+    // children or to equal elements. Set it on every element before reading
+    // so no part of a check can stall for the system default of several seconds.
+    static let readTimeout: Float = 0.35
+    @discardableResult
+    static func bounded(_ element: AXUIElement) -> AXUIElement {
+        AXUIElementSetMessagingTimeout(element, readTimeout)
+        return element
     }
     static var appURL: URL? {
         let local = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex/skydive/Skydive.app")
@@ -83,7 +138,7 @@ enum Sky {
     }
     static func attribute(_ el: AXUIElement, _ name: String) -> CFTypeRef? {
         var val: CFTypeRef?
-        return AXUIElementCopyAttributeValue(el,name as CFString,&val) == .success ? val : nil
+        return AXUIElementCopyAttributeValue(bounded(el),name as CFString,&val) == .success ? val : nil
     }
     static func kids(_ el: AXUIElement) -> [AXUIElement] {
         attribute(el,kAXChildrenAttribute) as? [AXUIElement] ?? []
@@ -93,7 +148,7 @@ enum Sky {
     }
     // Inspect only short control labels and known status messages in Skydive's own UI.
     // Never inspect the user’s draft or retain arbitrary text.
-    static func indicators(_ root: AXUIElement) -> (String, TaskActivity) {
+    static func indicators<Node: SkydiveNode>(_ root: Node) -> (String, TaskActivity) {
         var remaining = 65
         var complete = true
         var composer = false
@@ -101,12 +156,11 @@ enum Sky {
         // Optional attributes (such as button help) can legitimately be absent.
         // A timeout reading a sibling can hide a busy label, even if we found
         // the voice button. Keep the voice hints, but report an incomplete work status.
-        func read(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
-            var value: CFTypeRef?
-            switch AXUIElementCopyAttributeValue(element, key as CFString, &value) {
-            case .success: return value
-            case .attributeUnsupported, .noValue: return nil
-            default: complete = false; return nil
+        func read(_ element: Node, _ key: String) -> Any? {
+            switch element.lookup(key) {
+            case .found(let value): return value
+            case .absent: return nil
+            case .failed: complete = false; return nil
             }
         }
         let states: [(String,[String])] = [
@@ -121,7 +175,7 @@ enum Sky {
             ("Task running",["stop task","stop action"]),
             ("Voice available",["start voice","start listening","start voice mode","speak to skydive"])
         ]
-        func scan(_ node: AXUIElement, _ depth: Int) {
+        func scan(_ node: Node, _ depth: Int) {
             guard remaining > 0, depth < 9 else { complete = false; return }
             remaining -= 1
             guard let role = read(node,kAXRoleAttribute) as? String else { complete = false; return }
@@ -142,11 +196,11 @@ enum Sky {
                 return
             }
             guard role != kAXTextFieldRole && role != kAXTextAreaRole && role != "AXWebArea" else { return }
-            for child in read(node,kAXChildrenAttribute) as? [AXUIElement] ?? [] where remaining > 0 {
+            for child in read(node,kAXChildrenAttribute) as? [Node] ?? [] where remaining > 0 {
                 scan(child,depth + 1)
             }
         }
-        for window in read(root,kAXWindowsAttribute) as? [AXUIElement] ?? [] { scan(window,0) }
+        for window in read(root,kAXWindowsAttribute) as? [Node] ?? [] { scan(window,0) }
         let activity = TaskActivity.observed(found, complete: composer && complete && remaining > 0)
         // Keep voice detection independent of the task timer.
         let first = states.first(where:{ found.contains($0.0) })?.0 ?? ""
@@ -162,9 +216,7 @@ enum Sky {
                   (isStart ? Sky.start : Sky.stop).contains(Sky.label(item)),
                   Sky.attribute(item,kAXEnabledAttribute) as? Bool == true else { return .notSent }
             // No keystrokes, no task-stop shortcut, no retry after ambiguous AX results.
-            let result = AXUIElementPerformAction(item,kAXPressAction as CFString)
-            if result == .success { return .sent }
-            return result == .cannotComplete ? .timeout : .error
+            return Sky.perform(item)
         }
 
         // Only the specific Session menu item from the final snapshot can
@@ -179,14 +231,51 @@ enum Sky {
                   Sky.attribute(taskStop, kAXEnabledAttribute) as? Bool == true,
                   Sky.input(pid) == false,
                   ProcessInfo.processInfo.systemUptime - startCheck < 0.5 else { return .notSent }
-            let result = AXUIElementPerformAction(taskStop, kAXPressAction as CFString)
-            if result == .success { return .sent }
-            return result == .cannotComplete ? .timeout : .error
+            return Sky.perform(taskStop)
         }
     }
+    // Reads use the short timeout. A press keeps the system default, as it
+    // always has, so a slow but accepted command is less often reported as a
+    // timeout. A late reply still counts as an attempt and is never retried.
+    private static func perform(_ item: AXUIElement) -> Snapshot.Press {
+        AXUIElementSetMessagingTimeout(item, 0)
+        let result = AXUIElementPerformAction(item, kAXPressAction as CFString)
+        if result == .success { return .sent }
+        return result == .cannotComplete ? .timeout : .error
+    }
+
+    struct SessionMenu<Item> {
+        var begin, end, taskStop: Item?
+        var taskStopEnabled: Bool?
+        var hints = [String]()
+    }
+    // Reads only command titles and enabled flags from Skydive's Session menu.
+    static func session<Item>(_ items: [(item: Item, title: String, enabled: Bool?)]) -> SessionMenu<Item> {
+        var menu = SessionMenu<Item>()
+        var sawTaskCommand = false
+        for (item, title, enabled) in items where !title.isEmpty {
+            if title == "Stop Skydive" {
+                // The composer can expose an enabled button even when the menu
+                // disables this command. Never target that button or duplicates.
+                menu.taskStopEnabled = sawTaskCommand ? nil : enabled
+                menu.taskStop = menu.taskStopEnabled == true ? item : nil
+                sawTaskCommand = true
+                continue
+            }
+            guard enabled == true else { continue }
+            if start.contains(title) { menu.begin = item; menu.hints.append(title) }
+            if stop.contains(title) { menu.end = item; menu.hints.append(title) }
+            if title.contains("Mute") || title.contains("Unmute") { menu.hints.append(title) }
+        }
+        return menu
+    }
     static func inspect() -> Snapshot {
-        guard let app = running else { return Snapshot(reading:Reading(note:"Skydive is closed.")) }
-        let pid = app.processIdentifier
+        let listed = running?.processIdentifier
+        guard let pid = resolve(listed: listed, previous: lastPID, isSkydive: isSkydiveProcess) else {
+            lastPID = 0
+            return Snapshot(reading:Reading(note:"Skydive is closed."))
+        }
+        lastPID = pid
         var flags = [input(pid)]
         for agent in NSRunningApplication.runningApplications(withBundleIdentifier:"com.openai.sky.dive.agent") {
             flags.append(input(agent.processIdentifier))
@@ -196,38 +285,27 @@ enum Sky {
         let mic: Bool? = flags.contains(true) ? true : (flags.contains(nil) ? nil : false)
         let state = mic.map { $0 ? "active" : "idle" } ?? "unverified"
         var snap = Snapshot(reading:Reading(open:true,input:mic,note:"Skydive is open · Input \(state)"),pid:pid)
+        let lag = listed == nil ? " · Not yet listed by macOS" : ""
+        snap.reading.note += lag
         guard AXIsProcessTrusted() else {
             snap.reading.note += " · Accessibility needed"
             return snap
         }
         let root = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(root, 0.35)
         guard let bar = attribute(root,kAXMenuBarAttribute), CFGetTypeID(bar) == AXUIElementGetTypeID(),
               let session = kids(bar as! AXUIElement).first(where:{label($0) == "Session"}),
               let menu = kids(session).first else {
             snap.reading.note += " · Session menu unavailable"
             return snap
         }
-        var hints = [String]()
-        var sawTaskCommand = false
-        for item in kids(menu) {
+        let commands = kids(menu).compactMap { item -> (item: AXUIElement, title: String, enabled: Bool?)? in
             let title = label(item)
-            guard !title.isEmpty else { continue }
-            let enabled = attribute(item,kAXEnabledAttribute) as? Bool
-            if title == "Stop Skydive" {
-                // The composer can expose an enabled button even when the menu
-                // disables this command. Never target that button or duplicates.
-                snap.reading.taskStopEnabled = sawTaskCommand ? nil : enabled
-                snap.taskStop = snap.reading.taskStopEnabled == true ? item : nil
-                sawTaskCommand = true
-                continue
-            }
-            if enabled == true {
-                if start.contains(title) { snap.begin = item; hints.append(title) }
-                if stop.contains(title) { snap.end = item; hints.append(title) }
-                if title.contains("Mute") || title.contains("Unmute") { hints.append(title) }
-            }
+            return title.isEmpty ? nil : (item, title, attribute(item,kAXEnabledAttribute) as? Bool)
         }
+        let parsed = Sky.session(commands)
+        var hints = parsed.hints
+        (snap.begin, snap.end, snap.taskStop) = (parsed.begin, parsed.end, parsed.taskStop)
+        snap.reading.taskStopEnabled = parsed.taskStopEnabled
         if mic != true || snap.end != nil {
             let unmute = hints.contains { ["unmute microphone","unmute mic","unmute","unmute skydive"].contains($0.lowercased()) }
             if unmute && snap.end != nil {
@@ -239,7 +317,7 @@ enum Sky {
         }
         snap.reading.start = snap.begin != nil
         snap.reading.stop = snap.end != nil
-        snap.reading.note = (hints.isEmpty ? "No enabled voice command" : hints.joined(separator:" / ")) + " · Core Audio: " + state
+        snap.reading.note = (hints.isEmpty ? "No enabled voice command" : hints.joined(separator:" / ")) + " · Core Audio: " + state + lag
         return snap
     }
 }

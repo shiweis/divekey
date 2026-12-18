@@ -48,7 +48,7 @@ While DiveKey launched Skydive from closed, a second Pause reached it 2.26 s aft
 
 ### A false "Skydive closed" reading
 
-During one live session a status check reported Skydive closed. The next check, 63 ms later, saw Stop Voice again, and the Skydive process had been running since before the test. The single failed lookup had already triggered a safety stop and released dimming. The cause is unknown.
+During one live session a status check reported Skydive closed. The next check, 63 ms later, saw Stop Voice again, and the Skydive process had been running since before the test. The single failed lookup had already triggered a safety stop and released dimming. The cause is unknown. A likely factor is that DiveKey reads the macOS app list on a background queue, and macOS updates that list on the main run loop. After 0.1.28, DiveKey confirms a missing app with the last Skydive process ID and its executable path, and acts on a closed reading during live voice only after it persists for one second.
 
 ## Chimes and Bluetooth call audio
 

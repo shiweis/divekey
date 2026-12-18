@@ -199,6 +199,9 @@ enum Sky {
     static var taskPressResult: Snapshot.Press = .sent
     static var taskPresses = [Double]()
     static var checks = 0
+    // Closed readings: one that persists, or a few missed app-list samples.
+    static var reportsClosed = false
+    static var missedListings = 0
     static let listening = Reading(open: true, stop: true, input: false, indicator: "Listening UI")
     static var activeReading = listening
     static var rejectStart = false
@@ -240,6 +243,10 @@ enum Sky {
     }
     static func inspect() -> Snapshot {
         checks += 1
+        if reportsClosed || missedListings > 0 {
+            missedListings = max(0, missedListings - 1)
+            return Snapshot(reading: Reading(note: "Skydive is closed."), pid: 0)
+        }
         let idle = Reading(open: true, start: true, input: false, indicator: "Voice available", activity: activity)
         var reading = active ? activeReading : idle
         reading.taskStopEnabled = taskStopEnabled
@@ -264,6 +271,8 @@ func scenario(_ name: String, mode: StemMode = .separate, dimCycles: Int = 0,
     Sky.taskPressResult = .sent
     Sky.taskPresses = []
     Sky.checks = 0
+    Sky.reportsClosed = false
+    Sky.missedListings = 0
     Sky.rejectStart = false
     Sky.ignoreStop = false
     defer { Sky.beforeStart = nil; StemInput.select(1) }
@@ -1086,6 +1095,71 @@ for conflict in [false, true] {
         DispatchQueue.advance(7)
         expectSafetyStop(c)
     }
+}
+
+for missed in [1, 2] {
+    scenario("\(missed) missed Skydive listing keeps hands-free voice on", dimCycles: 1) { c in
+        startListening(c)
+        Sky.missedListings = missed
+        DispatchQueue.advance(3)
+        expect(c.phase == .live && c.handsFree && !c.micUnverified && Sky.presses == [true])
+        expect(c.eventText.contains("Skydive not found") && !c.eventText.contains("Lost Skydive voice status"))
+        expect(panel(c).kind == .listening)
+        BluetoothMute.press?()
+        expectStopped(c)
+        c.toggleExclusive()
+    }
+}
+
+scenario("a closed reading that persists disarms hands-free", dimCycles: 1) { c in
+    startListening(c)
+    Sky.reportsClosed = true
+    DispatchQueue.advance(0.7)
+    expect(c.phase == .live && c.handsFree && Sky.presses == [true])
+    DispatchQueue.advance(1.5)
+    expect(!c.handsFree && c.phase == .closing)
+    expect(c.eventText.contains("Lost Skydive voice status"))
+    Sky.reportsClosed = false
+    expectSafetyStop(c)
+}
+
+scenario("a closed Skydive is a calm idle state, but external voice stays flagged") { c in
+    Sky.reportsClosed = true
+    c.check()
+    DispatchQueue.advance(0)
+    expect(c.idleStatus == .closed && panel(c).kind == .idle && panel(c).title == "Skydive closed")
+    expect(panel(c).detail.contains("before your next squeeze"))
+    c.toggleExclusive()
+    expect(!c.handsFree && panel(c).detail.contains("Start Voice opens Skydive"))
+    expect(Sky.checks == 1) // No retry for a closed app.
+    Sky.reportsClosed = false
+    c.check()
+    DispatchQueue.advance(0)
+    expect(c.idleStatus == .quiet && panel(c).title == "Voice off")
+    Sky.active = true
+    c.check()
+    DispatchQueue.advance(0)
+    expect(c.externalVoice && panel(c).kind == .danger)
+    Sky.reportsClosed = true
+    c.check()
+    DispatchQueue.advance(0)
+    expect(c.externalVoice && panel(c).kind == .danger)
+    Sky.reportsClosed = false
+    Sky.active = false
+    c.check()
+    DispatchQueue.advance(0)
+    expect(!c.externalVoice && c.idleStatus == .quiet && Sky.presses.isEmpty)
+}
+
+scenario("AirPods return with Skydive closed cancels hands-free calmly") { c in
+    c.resumeOnReturn = true
+    c.stems.loseOutput()
+    Sky.reportsClosed = true
+    StemInput.select(1)
+    DispatchQueue.advance(3)
+    expect(!c.stems.isArmed && !c.waitingForAirPods && Sky.presses.isEmpty)
+    expect(c.idleStatus == .closed && c.armIssue == "Skydive closed · Open it and rearm.")
+    expect(panel(c).kind == .idle && panel(c).title == "Skydive closed")
 }
 
 for locked in [false, true] {

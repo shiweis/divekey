@@ -46,7 +46,7 @@ final class Controller {
     }
     private enum TaskStep { case observe, confirm, verify }
     private var taskCheck: TaskCheck?
-    enum IdleStatus { case unchecked, quiet, external, unavailable, failed }
+    enum IdleStatus { case unchecked, quiet, closed, external, unavailable, failed }
     private(set) var idleStatus: IdleStatus = .unchecked
     var externalVoice: Bool { !hasSession && idleStatus == .external }
     private(set) var armIssue: String?
@@ -87,6 +87,10 @@ final class Controller {
     private var sawInput = false
     private var recording = false
     private var lostControlSince: Double?
+    // A single sample can miss a running Skydive. During live voice, a closed
+    // reading counts only once it persists for this long.
+    static let closedConfirmation = 1.0
+    private var closedSince: Double?
     private(set) var micUnverified = false
     var bluetoothStop = false
     private let bluetooth = BluetoothMute()
@@ -472,8 +476,9 @@ final class Controller {
                 DispatchQueue.main.async { [weak self, weak wait] in
                     guard let self, let wait, self.pendingReturn === wait, wait.revision == revision else { return }
                     guard reading.quiet else {
-                        self.idleStatus = reading.hasVoiceActivity ? .external : .unavailable
-                        self.lost("Check Skydive before rearming.", issue: true)
+                        self.idleStatus = Self.idleStatus(for: reading)
+                        self.lost(reading.open ? "Check Skydive before rearming." :
+                            "Skydive closed · Open it and rearm.", issue: true)
                         return
                     }
                     self.idleStatus = .quiet
@@ -673,10 +678,8 @@ final class Controller {
                         self.check(retry: false)
                     }
                 }
-                if x.quiet {
-                    self.idleStatus = .quiet
-                } else if !self.externalVoice {
-                    self.idleStatus = x.hasVoiceActivity ? .external : .unavailable
+                if !self.externalVoice || x.quiet {
+                    self.idleStatus = Self.idleStatus(for: x)
                 }
                 if self.externalVoice && self.waitingForAirPods {
                     self.lost("Voice outside DiveKey · AirPods return canceled", issue: true)
@@ -684,6 +687,14 @@ final class Controller {
                 self.update()
             }
         }
+    }
+
+    // External voice stays flagged until Skydive reports a quiet menu. A closed
+    // Skydive is a normal idle state: Start Voice opens it.
+    private static func idleStatus(for reading: Reading) -> IdleStatus {
+        if reading.quiet { return .quiet }
+        if reading.hasVoiceActivity { return .external }
+        return reading.open ? .unavailable : .closed
     }
 
     func toggle(_ via: String) {
@@ -755,6 +766,7 @@ final class Controller {
         warned = false
         recording = false
         lostControlSince = nil
+        closedSince = nil
         sawInput = false
         let cold = !handsFree && Sky.running == nil
         voice.begin(now, launching: cold)
@@ -897,6 +909,17 @@ final class Controller {
     }
     private func consume(_ snap: Sky.Snapshot, _ tag: Int) {
         let s = snap.reading
+        // Treat one closed reading during live voice as a missed sample. Keep
+        // the state and check again. A real quit is confirmed a second later.
+        if phase == .live && !s.open {
+            let since = closedSince ?? now
+            if closedSince == nil { trace("Skydive not found · Rechecking") }
+            closedSince = since
+            if now - since < Self.closedConfirmation {
+                scheduleTick(tag)
+                return
+            }
+        } else { closedSince = nil }
         let before = phase
         lastReadingLive = s.live
         if (before == .opening || before == .starting) && s.indicator == "Connecting" {
@@ -924,6 +947,7 @@ final class Controller {
         lastCheck = s.diagnostics
         // Losing the listening badge alone is common. Only loss of control or
         // a conflicting indication starts the hands-free safety deadline.
+        // A closed reading gets here only after it persisted (see above).
         if handsFree && phase == .live && !s.canContinue && !s.quiet {
             let since = lostControlSince ?? timestamp
             lostControlSince = since
@@ -1049,9 +1073,12 @@ final class Controller {
         case .wait: break
         }
         if before != phase || changed || wasUnverified != micUnverified || effect != .wait { update() }
-        if voice.monitoring {
-            DispatchQueue.main.asyncAfter(deadline:.now() + (phase == .live ? 0.6 : 0.15)) { [weak self] in self?.tick(tag) }
-        } else if phase == .idle { onExit?() }
+        if voice.monitoring { scheduleTick(tag) }
+        else if phase == .idle { onExit?() }
+    }
+
+    private func scheduleTick(_ tag: Int) {
+        DispatchQueue.main.asyncAfter(deadline:.now() + (phase == .live ? 0.6 : 0.15)) { [weak self] in self?.tick(tag) }
     }
 
     private func showListening(_ s: Reading) {
