@@ -18,5 +18,5 @@
 <key>SURequireSignedFeed</key><true/>
 <key>SURequireFeedBundleIdentifier</key><true/>
 <key>SUAllowsPackageUpdates</key><false/>
-<key>NSMotionUsageDescription</key><string>When you enable double nod, DiveKey reads headphone motion during voice or practice to detect a stop gesture.</string>
+<key>NSMotionUsageDescription</key><string>When you turn on Double nod to stop, DiveKey reads AirPods motion during voice or a dry run to detect the stop gesture.</string>
 </dict></plist>

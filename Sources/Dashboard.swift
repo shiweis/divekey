@@ -339,7 +339,7 @@ final class Dashboard: NSView {
             hint = "Skydive may be listening. Stop it, then turn on AirPods controls."
             warning = true
         } else if !trusted && !dryRun {
-            hint = "Allow Accessibility first."
+            hint = "Click Enable Accessibility and turn on DiveKey in Privacy & Security. If it’s on there already, remove it with − and click again."
         } else if !airPodsSelected {
             hint = "Choose your AirPods as the Mac’s sound output. The buttons and keyboard shortcuts work without them."
         } else if closed {
