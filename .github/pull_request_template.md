@@ -2,7 +2,7 @@
 
 ## How did you check it?
 
-List the commands you ran and the results. Separate synthetic checks, Practice and any real voice observations. Hardware testing is optional.
+List the commands you ran and the results. Separate synthetic checks, dry runs and any real voice observations. Hardware testing is optional.
 
 ## Safety and privacy
 

@@ -2,13 +2,13 @@
 
 This standalone Mac command-line tool checks what the system exposes when an earbud is squeezed. It reads filtered system logs or an existing PacketLogger file. It never registers as a media player, sends Bluetooth commands, opens an audio stream, or starts voice. The DiveKey app does not include or run it.
 
-**Physical gestures still work normally.** A double-squeeze can skip a track, open a player or trigger an armed copy of DiveKey. For a hands-on check, stop playback first and quit DiveKey or enable Practice. Practice keeps ordinary squeeze tests out of live voice. It cannot prevent other apps from receiving media commands. Use replay alone to investigate an existing playback incident.
+**Physical gestures still work normally.** A double-squeeze can skip a track, open a player or trigger an armed copy of DiveKey. For a hands-on check, stop playback first and quit DiveKey or turn on its Dry run. A dry run keeps ordinary squeeze tests out of live voice. It cannot prevent other apps from receiving media commands. Use replay alone to investigate an existing playback incident.
 
 ## What it found
 
 On one pair of AirPods Pro 2, every double squeeze reached the Mac as a Bluetooth Next command with no side attached, and macOS sent it to whichever app held Now Playing. A timing pattern predicted the side in one session, but DiveKey never uses it. No raw stem reports appeared in the logs. The details are in the [findings log](../../docs/FINDINGS.md#how-a-squeeze-reaches-the-mac).
 
-The probe stays passive. To repeat the active trials, use [DiveKey's Practice controls](../../docs/GUIDE.md#airpods-controls).
+The probe stays passive. To repeat the active trials, use [DiveKey's AirPods controls in a dry run](../../docs/GUIDE.md#airpods-controls).
 
 ## Repeat a trial
 

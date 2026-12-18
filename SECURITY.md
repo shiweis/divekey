@@ -1,6 +1,6 @@
 # Reporting a security issue
 
-**If Skydive may still be listening, choose Session → Stop Voice in Skydive and verify its microphone indicator.** Disarm DiveKey’s stem controls to prevent another gesture from starting voice. If DiveKey shows **Waiting for AirPods** or **Hands-free paused**, click **Cancel rearming** to keep controls off when they return. Stopping voice allows the current task to continue. To cancel that task, use Skydive’s own Stop control.
+**If Skydive may still be listening, choose Session → Stop Voice in Skydive and verify its microphone indicator.** Turn off DiveKey’s **AirPods controls** to prevent another gesture from starting voice. If Controls shows **Waiting for your AirPods** or **Paused**, turning off the switch also keeps the controls off when they could return. Stopping voice allows the current task to continue. To cancel that task, use Skydive’s own Stop control.
 
 Leave **Settings → Task time limit** unchecked to let tasks finish. The limit is off by default. If enabled, it can interrupt unfinished work after DiveKey confirms voice is off. Unchecking the box cancels a pending timer. Disarming AirPods alone leaves the timer running. If DiveKey reports an unconfirmed task stop, check the current task directly in Skydive.
 

@@ -13,10 +13,10 @@ Releases are **not notarized by Apple**. Each one is signed with the project's o
    shasum -a 256 -c DiveKey-0.1.28-29-arm64.zip.sha256
    ```
 
-3. For an update by hand, confirm voice is off in Skydive, disarm controls and quit DiveKey. Unzip the download, drag **DiveKey.app** to **Applications** and open it there.
+3. For an update by hand, confirm voice is off in Skydive, turn off AirPods controls and quit DiveKey. Unzip the download, drag **DiveKey.app** to **Applications** and open it there.
 4. macOS says it can't verify DiveKey. Click **Done**, not **Move to Trash**.
 5. Open **System Settings → Privacy & Security** and scroll to **Security**. Next to the message about DiveKey, click **Open Anyway** and confirm with your login password. The button appears for about an hour after you tried to open the app. See [Apple's instructions](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac) for details. Keep Gatekeeper enabled and don't remove the quarantine attribute by other means. If the checksum fails, stop and report it to the maintainer.
-6. Look for **D** in the menu bar. Confirm **Practice only** is on before trying shortcuts or gestures. **Voice test** starts real Skydive voice and requires leaving Practice first. Follow the [setup guide](GUIDE.md#start-here) before granting Accessibility or trying live voice. Check Open at Login again after upgrading by hand.
+6. Look for **D** in the menu bar. Follow the [setup guide](GUIDE.md#start-here) before granting Accessibility or trying live voice. To try shortcuts or gestures without touching Skydive, turn on **Diagnostics → Advanced → Dry run** first. **Test voice (2 s)** starts real Skydive voice. Check **Open DiveKey at login** again after upgrading by hand.
 
 ### Updates
 
@@ -85,6 +85,6 @@ The script reruns tests, uses [Apple's distribution signing options](https://dev
 ## Before publishing
 
 - Test the exact ZIP on a [fresh Mac or VM](https://developer.apple.com/forums/thread/130560). Download through Safari to exercise Gatekeeper and follow the install steps above. For a notarized build, disconnect before first launch to check the stapled ticket. Repeat with an update from the previous release when available.
-- Check Practice, accessibility prompts, keyboard controls, Check for Updates and quit. On a test Mac with consent, verify live voice starts and stops, including manual recovery in Skydive. Retest optional AirPods controls and audio lowering. Document unsupported setups and experimental behavior. [Notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) checks for malicious software and signing issues. It does not certify these features.
+- Check Dry run, accessibility prompts, keyboard controls, Check for Updates and quit. On a test Mac with consent, verify live voice starts and stops, including manual recovery in Skydive. Retest optional AirPods controls and audio lowering. Document unsupported setups and experimental behavior. [Notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) checks for malicious software and signing issues. It does not certify these features.
 - In the release notes, include the supported systems, checksum, installation steps with Open Anyway, and known limitations. Never modify the app or repackage the ZIP after validation.
 - The project website's download instructions need the same Open Anyway steps.
