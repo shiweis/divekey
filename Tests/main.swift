@@ -322,6 +322,39 @@ test("two matching Skydive controls indicate Voice even when Core Audio stays id
     expect(v.step(ui,2.1) == .pressStop)
     expect(v.step(off,2.2) == .wait && v.step(off,2.7) == .ended)
 }
+test("a screen-capture mic that starts after the press confirms voice and must stop") {
+    var quietOff = off
+    quietOff.captureInput = false
+    var v = Voice()
+    v.begin(0)
+    expect(v.step(quietOff, 0.1) == .pressStart)
+    var capture = Reading(open: true, stop: true, input: false, captureInput: true)
+    expect(!capture.live && capture.hasVoiceActivity)
+    expect(v.step(capture, 1) == .ready && v.attributed(capture).live)
+    v.stop(2)
+    expect(v.step(capture, 2.1) == .pressStop)
+    capture = Reading(open: true, start: true, input: false, captureInput: true)
+    expect(capture.quiet && !v.attributed(capture).quiet)
+    expect(v.step(capture, 2.2) == .wait && v.step(capture, 3) == .wait)
+    expect(v.step(quietOff, 3.1) == .wait && v.step(quietOff, 3.35) == .ended)
+    expect(!v.attributed(Reading(open: true, stop: true, captureInput: true)).live)
+}
+test("a screen-capture mic already on, or unreadable, never confirms voice") {
+    for before: Bool? in [true, nil] {
+        var idle = off
+        idle.captureInput = before
+        var v = Voice()
+        v.begin(0)
+        expect(v.step(idle, 0.1) == .pressStart)
+        let capture = Reading(open: true, stop: true, input: false, captureInput: true)
+        expect(v.attributed(capture).input == false)
+        expect(v.step(capture, 1) == .wait && v.step(capture, 13) == .wait)
+        expect(v.step(capture, 13.2) == .pressStop && v.phase == .closing)
+        var stopped = off
+        stopped.captureInput = true
+        expect(v.step(stopped, 13.3) == .wait && v.step(stopped, 13.55) == .ended)
+    }
+}
 test("inconsistent controls, muted, paused or connecting never chime ready") {
     for status in ["Connecting","Usage pause","Mic muted","Connection error","Setup needed"] {
         var v = pending()

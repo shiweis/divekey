@@ -207,6 +207,8 @@ enum Sky {
     static var missedListings = 0
     static let listening = Reading(open: true, stop: true, input: false, indicator: "Listening UI")
     static var activeReading = listening
+    // The screen-capture microphone while voice is off. Unread by default.
+    static var idleCapture: Bool?
     static var rejectStart = false
     static var ignoreStop = false
     static var allowKeyboardLaunch = false
@@ -250,7 +252,8 @@ enum Sky {
             missedListings = max(0, missedListings - 1)
             return Snapshot(reading: Reading(note: "Skydive is closed."), pid: 0)
         }
-        let idle = Reading(open: true, start: true, input: false, indicator: "Voice available", activity: activity)
+        let idle = Reading(open: true, start: true, input: false, captureInput: idleCapture,
+                           indicator: "Voice available", activity: activity)
         var reading = active ? activeReading : idle
         reading.taskStopEnabled = taskStopEnabled
         return Snapshot(reading: reading, pid: pid_t(running ?? 0))
@@ -269,6 +272,7 @@ func scenario(_ name: String, mode: StemMode = .separate, dimCycles: Int = 0,
     Sky.presses = []
     Sky.active = false
     Sky.activeReading = Sky.listening
+    Sky.idleCapture = nil
     Sky.taskStopEnabled = nil
     Sky.activity = .clear
     Sky.taskPressResult = .sent
@@ -847,6 +851,36 @@ for indicator in ["", "Task running", "Connecting"] {
         expect(c.phase == .starting && !c.micUnverified && BluetoothMute.press == nil)
         DispatchQueue.advance(18)
         expect(!c.hasSession && !Sky.active && Sky.presses == [true, false])
+        expect(!c.keepHandsFree && c.armIssue?.contains("didn’t confirm it was listening") == true)
+    }
+}
+
+// Skydive 26.1214 records through ScreenCaptureKit, so Core Audio credits the
+// microphone to the capture service and no listening label may show.
+scenario("the screen-capture microphone confirms Skydive voice", dimCycles: 1) { c in
+    let original = c.stems.controls
+    Sky.idleCapture = false
+    Sky.activeReading = Reading(open: true, stop: true, input: false, captureInput: true)
+    startListening(c)
+    expect(!c.micUnverified && c.state == "Listening")
+    expect(c.eventText.contains("input active via screen capture"))
+    c.stems.deliver(.pause)
+    expectStopped(c)
+    expectArmedIdle(c, original)
+    expect(c.armIssue == nil)
+    c.toggleExclusive()
+}
+
+for running in [true, false] {
+    let name = running ? "a capture already running for another app" : "an unreadable capture state"
+    scenario(name + " never confirms voice") { c in
+        Sky.idleCapture = running ? true : nil
+        Sky.activeReading = Reading(open: true, stop: true, input: false, captureInput: true)
+        c.stems.deliver(.next)
+        DispatchQueue.advance(2)
+        expect(c.phase == .starting && Sky.presses == [true])
+        DispatchQueue.advance(18)
+        expect(!c.hasSession && !Sky.active && Sky.presses == [true, false] && !c.keepHandsFree)
     }
 }
 

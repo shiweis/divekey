@@ -1051,7 +1051,9 @@ final class Controller {
         }
     }
     private func consume(_ snap: Sky.Snapshot, _ tag: Int) {
-        let s = snap.reading
+        // Skydive may record through macOS screen capture. Voice decides
+        // whether that microphone belongs to this session.
+        let s = voice.attributed(snap.reading)
         // Treat one closed reading during live voice as a missed sample. Keep
         // the state and check again. A real quit is confirmed a second later.
         if phase == .live && !s.open {
@@ -1081,7 +1083,8 @@ final class Controller {
             if s.quiet { idleStatus = .quiet }
             else if s.hasVoiceActivity { idleStatus = .external }
         }
-        let observation = "AX start \(s.start) stop \(s.stop) · \(s.indicator) · input \(s.input.map { $0 ? "active" : "idle" } ?? "unknown") · \(s.taskSummary)"
+        let viaCapture = s.input == true && snap.reading.input != true ? " via screen capture" : ""
+        let observation = "AX start \(s.start) stop \(s.stop) · \(s.indicator) · input \(s.input.map { $0 ? "active" : "idle" } ?? "unknown")\(viaCapture) · \(s.taskSummary)"
         if observation != lastReading { trace(observation); lastReading = observation }
         if effect != .wait { trace("\(effect) · \(phase.rawValue)") }
         if stems.isArmed { route() }
@@ -1177,6 +1180,7 @@ final class Controller {
                 }
             } else if handsFree {
                 disarmHandsFree()
+                armIssue = "Turned off because Skydive didn’t confirm it was listening. Check Skydive, then turn AirPods controls back on."
             } else {
                 // Sleep or lock already released the controls. An unverified
                 // start still needs a manual check before hands-free returns.

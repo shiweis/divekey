@@ -44,6 +44,7 @@ While DiveKey launched Skydive from closed, a second Pause reached it 2.26 s aft
 
 - **Stops confirm in about 0.8 to 1.5 s** from the stop request.
 - **Core Audio can report idle input during live voice.** Skydive's Session menu and listening control showed voice on while Core Audio reported idle. DiveKey therefore confirms a start from Stop Voice plus either the listening control or active input, and never from Core Audio alone.
+- **Skydive can record through macOS screen capture.** On 17 December 2026, Skydive 26.1214 turned on the microphone through ScreenCaptureKit about 3.8 s after Start Voice. The system log shows `replayd`, the screen-capture service, capturing the AirPods mic for Skydive, so Core Audio credited the input to `replayd` and DiveKey read Skydive's input as idle. No listening control was found either. DiveKey 0.1.28 waited 13 s, sent Stop Voice while Skydive was still listening, and turned AirPods controls off. This probably explains the stalled start below. DiveKey now counts the screen-capture mic as Skydive's when it was off as the start began and comes on after Stop Voice appears. A capture that was already running for another app never confirms voice.
 - **A start can stall.** Once, Skydive offered Stop Voice and the AirPods input became active, but listening was never confirmed. DiveKey requested a safety stop after 13.2 s, confirmed voice off and disarmed.
 
 ### A false "Skydive closed" reading

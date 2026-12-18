@@ -107,18 +107,28 @@ enum Sky {
         guard AudioObjectGetPropertyData(obj,&a,0,nil,&size,&on) == noErr else { return nil }
         return on != 0
     }
+    // Skydive 26.1214 records voice through ScreenCaptureKit. The capture
+    // service then runs the microphone, so Core Audio credits it, not Skydive.
+    static let captureService = "com.apple.replayd"
+
+    struct ClientInput: Equatable {
+        var family = 0
+        var familyInput: Bool? = false
+        var captureInput: Bool? = false
+    }
     // Some audio helper processes are not listed by NSWorkspace. Check only
-    // the matching Skydive audio clients. Never read or store audio samples.
-    static func familyInput() -> (Int, Bool?) {
+    // the matching Skydive audio clients and the screen-capture service.
+    // Never read or store audio samples.
+    static func clientInput() -> ClientInput {
         var addr = AudioObjectPropertyAddress(mSelector:kAudioHardwarePropertyProcessObjectList,
                        mScope:kAudioObjectPropertyScopeGlobal,mElement:kAudioObjectPropertyElementMain)
         let root = AudioObjectID(kAudioObjectSystemObject)
         var bytes: UInt32 = 0
-        guard AudioObjectGetPropertyDataSize(root,&addr,0,nil,&bytes) == noErr, bytes > 0 else { return (0,nil) }
+        let unread = ClientInput(familyInput: nil, captureInput: nil)
+        guard AudioObjectGetPropertyDataSize(root,&addr,0,nil,&bytes) == noErr, bytes > 0 else { return unread }
         var ids = [AudioObjectID](repeating:0,count:Int(bytes)/MemoryLayout<AudioObjectID>.size)
-        guard AudioObjectGetPropertyData(root,&addr,0,nil,&bytes,&ids) == noErr else { return (0,nil) }
-        var seen = 0
-        var unknown = false
+        guard AudioObjectGetPropertyData(root,&addr,0,nil,&bytes,&ids) == noErr else { return unread }
+        var clients = [(bundle: String, input: Bool?)]()
         for client in ids where client != kAudioObjectUnknown {
             var key: Unmanaged<CFString>?
             var length = UInt32(MemoryLayout.size(ofValue:key))
@@ -126,15 +136,22 @@ enum Sky {
             guard AudioObjectGetPropertyData(client,&addr,0,nil,&length,&key) == noErr,
                   let raw = key else { continue }
             let id = raw.takeRetainedValue() as String
-            guard id == bundle || id.hasPrefix(bundle + ".") else { continue }
-            seen += 1
+            guard id == bundle || id.hasPrefix(bundle + ".") || id == captureService else { continue }
             var active: UInt32 = 0
             length = UInt32(MemoryLayout<UInt32>.size)
             addr.mSelector = kAudioProcessPropertyIsRunningInput
-            if AudioObjectGetPropertyData(client,&addr,0,nil,&length,&active) != noErr { unknown = true }
-            else if active != 0 { return (seen,true) }
+            let read = AudioObjectGetPropertyData(client,&addr,0,nil,&length,&active) == noErr
+            clients.append((id, read ? active != 0 : nil))
         }
-        return (seen, unknown ? nil : false)
+        return clientInput(clients)
+    }
+    static func clientInput(_ clients: [(bundle: String, input: Bool?)]) -> ClientInput {
+        func merge(_ flags: [Bool?]) -> Bool? {
+            flags.contains(true) ? true : (flags.contains(nil) ? nil : false)
+        }
+        let family = clients.filter { $0.bundle == bundle || $0.bundle.hasPrefix(bundle + ".") }
+        return ClientInput(family: family.count, familyInput: merge(family.map { $0.input }),
+                           captureInput: merge(clients.filter { $0.bundle == captureService }.map { $0.input }))
     }
     static func attribute(_ el: AXUIElement, _ name: String) -> CFTypeRef? {
         var val: CFTypeRef?
@@ -271,20 +288,22 @@ enum Sky {
     }
     static func inspect() -> Snapshot {
         let listed = running?.processIdentifier
+        let audio = clientInput()
         guard let pid = resolve(listed: listed, previous: lastPID, isSkydive: isSkydiveProcess) else {
             lastPID = 0
-            return Snapshot(reading:Reading(note:"Skydive is closed."))
+            return Snapshot(reading:Reading(captureInput:audio.captureInput,note:"Skydive is closed."))
         }
         lastPID = pid
         var flags = [input(pid)]
         for agent in NSRunningApplication.runningApplications(withBundleIdentifier:"com.openai.sky.dive.agent") {
             flags.append(input(agent.processIdentifier))
         }
-        let (clients,extra) = familyInput()
-        if clients > 0 { flags.append(extra) }
+        if audio.family > 0 { flags.append(audio.familyInput) }
         let mic: Bool? = flags.contains(true) ? true : (flags.contains(nil) ? nil : false)
-        let state = mic.map { $0 ? "active" : "idle" } ?? "unverified"
-        var snap = Snapshot(reading:Reading(open:true,input:mic,note:"Skydive is open · Input \(state)"),pid:pid)
+        var state = mic.map { $0 ? "active" : "idle" } ?? "unverified"
+        if mic != true && audio.captureInput == true { state += " · Screen capture mic on" }
+        var snap = Snapshot(reading:Reading(open:true,input:mic,captureInput:audio.captureInput,
+                                            note:"Skydive is open · Input \(state)"),pid:pid)
         let lag = listed == nil ? " · Not yet listed by macOS" : ""
         snap.reading.note += lag
         guard AXIsProcessTrusted() else {
