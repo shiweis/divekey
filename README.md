@@ -1,6 +1,10 @@
+<img src="docs/images/icon.png" width="96" height="96" alt="DiveKey app icon">
+
 # DiveKey
 
 Control Skydive on your Mac from your AirPods or other Bluetooth headphones. Squeeze once to start talking. Squeeze again to stop listening while Skydive keeps working. No keyboard needed.
+
+<img src="docs/images/demo.gif" width="800" alt="Animation: a squeeze on an AirPod turns Skydive voice on, Skydive works through a request, and a second squeeze turns the mic off while the work finishes.">
 
 [Skydive](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac) is the part of ChatGPT for Mac that carries out tasks in your apps by voice or typing. DiveKey is a free, open-source menu bar app that puts its voice controls on your AirPods. It is an independent project with no affiliation to OpenAI or Apple.
 
@@ -16,6 +20,14 @@ Control Skydive on your Mac from your AirPods or other Bluetooth headphones. Squ
 - **Lowers other audio while you talk.** Music gets quieter during voice and fades back afterwards.
 - **Tells you what happened.** A rising chime means Skydive is ready to listen. A falling chime means voice stopped.
 - **Shows its status beside Skydive.** A small **D** next to Skydive’s floating panel mirrors the menu bar icon, so you can see it when the menu bar icon is hidden behind the notch. Click it to open DiveKey.
+
+<img src="docs/images/controls.png" width="510" alt="DiveKey's window on the Controls tab: Voice off, Start Voice and Stop Voice buttons, the AirPods controls switch turned on and the single squeeze gesture.">
+
+DiveKey's window opens from the **D** in the menu bar. **AirPods controls** is the main switch.
+
+<img src="docs/images/badge.png" width="360" alt="DiveKey's round D badge, green, beside Skydive's floating Control computer panel.">
+
+The badge beside Skydive’s floating panel. A green **D** means AirPods controls are on, and it turns into a red microphone while Skydive listens.
 
 ## Requirements
 
