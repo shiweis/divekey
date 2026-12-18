@@ -91,7 +91,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             center.addObserver(self, selector: #selector(pause), name: begin, object: nil)
             center.addObserver(self, selector: #selector(unpause), name: end, object: nil)
         }
-        nc.addObserver(self, selector: #selector(appLaunched), name: NSWorkspace.didLaunchApplicationNotification, object: nil)
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didActivateApplicationNotification] {
+            nc.addObserver(self, selector: #selector(skydiveChanged), name: name, object: nil)
+        }
         pauses = currentPauses()
         if pauses.isEmpty { c.resume("Launch") } else { c.suspend("Sleeping or locked · AirPods controls off") }
         if !launchedAtLogin {
@@ -106,11 +108,18 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     @objc func unpause(_ note: Notification) {
         guard let key = pauseEvents.first(where: { $0.value.end == note.name })?.key else { return }
-        pauses.remove(key)
-        // Any of these means the system is awake. Also drop a pause whose end
-        // notification never arrived if the session no longer shows it.
-        pauses.remove("sleep")
-        pauses.formIntersection(currentPauses())
+        // Any of these means the system is awake. Trust this notification for
+        // its own pause, and the login session for the others: a lock whose
+        // notification is late or lost still counts, and a pause whose end
+        // notification never arrived doesn't.
+        pauses = currentPauses().subtracting([key])
+        if pauses.isEmpty { c.resume("Mac in use") }
+    }
+    /// Someone is using the Mac, so it is awake. This also recovers from an
+    /// end notification that never arrived.
+    private func confirmInUse() {
+        guard !pauses.isEmpty else { return }
+        pauses = currentPauses()
         if pauses.isEmpty { c.resume("Mac in use") }
     }
     /// What the login session reports now. It can't show system sleep.
@@ -119,12 +128,22 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let session = CGSessionCopyCurrentDictionary() as? [String: Any]
         if session?["CGSSessionScreenIsLocked"] as? Bool == true { found.insert("lock") }
         if session?[kCGSessionOnConsoleKey as String] as? Bool == false { found.insert("session") }
-        if CGDisplayIsAsleep(CGMainDisplayID()) != 0 { found.insert("display") }
+        // Display sleep pauses only when every screen is asleep, as
+        // screensDidSleep does. A Mac with no display never pauses for it.
+        var displays = [CGDirectDisplayID](repeating: 0, count: 16)
+        var count: UInt32 = 0
+        if CGGetOnlineDisplayList(UInt32(displays.count), &displays, &count) == .success, count > 0,
+           displays.prefix(Int(count)).allSatisfy({ CGDisplayIsAsleep($0) != 0 }) {
+            found.insert("display")
+        }
         return found
     }
-    @objc func appLaunched(_ note: Notification) {
+    /// Skydive opening or coming to the front can unblock a hands-free rearm.
+    @objc func skydiveChanged(_ note: Notification) {
         let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-        if app?.bundleIdentifier == Sky.bundle { c.retryHandsFree("Skydive opened") }
+        guard app?.bundleIdentifier == Sky.bundle else { return }
+        confirmInUse()
+        c.retryHandsFree(note.name == NSWorkspace.didLaunchApplicationNotification ? "Skydive opened" : "Skydive active")
     }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {
         present()
@@ -149,7 +168,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             NSApp.setActivationPolicy(.accessory)
         }
     }
-    func windowDidBecomeKey(_ n:Notification) { refresh(); if !c.hasSession && c.trusted { c.check() } }
+    func windowDidBecomeKey(_ n:Notification) {
+        confirmInUse()
+        refresh()
+        if !c.hasSession && c.trusted { c.check() }
+    }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool { false }
     @objc func present() {
         ui.select(.controls)

@@ -94,6 +94,9 @@ final class Controller {
     }
     private var lastSignal = ""
     private var warned = false
+    // Set when sleep, lock, quit or a watched AirPods loss stops voice. A start
+    // canceled before voice came on then keeps the hands-free choice.
+    private var stopKeepsChoice = false
     private var now: Double { ProcessInfo.processInfo.systemUptime }
     private let worker = DispatchQueue(label:"app.divekey.menu",qos:.userInitiated)
     private var brief = false
@@ -352,6 +355,7 @@ final class Controller {
         stems.disarm()
         route()
         if simulated || voice.acceptsAutomaticStop {
+            stopKeepsChoice = rearm
             stop("Safety stop")
         } else if !hasSession {
             action = why
@@ -448,12 +452,14 @@ final class Controller {
         requestControls(controls)
     }
 
+    /// `keepBudget` only for the same AirPods coming back: a player that kept
+    /// taking the controls before they left still counts against the budget.
     private func requestControls(_ controls: ExclusiveControls?, returningTo output: AirPodsRoute? = nil,
-                                 reason: String? = nil) {
+                                 keepBudget: Bool = false, reason: String? = nil) {
         armIssue = nil
         let name = controls.map { $0.live ? "Hands-free" : "Exclusive practice" } ?? "Basic controls"
         do {
-            try stems.arm(mode: stemMode, controls: controls, returningTo: output)
+            try stems.arm(mode: stemMode, controls: controls, returningTo: output, keepBudget: keepBudget)
             controlsChangedAt = now
             stemRouter.blockRestarts(at: controlsChangedAt)
             if handsFree {
@@ -541,7 +547,7 @@ final class Controller {
         let next = previous.map {
             ExclusiveControls(live: $0.live, mode: $0.mode, practiceDeadline: $0.practiceDeadline)
         }
-        requestControls(next, returningTo: output, reason: "AirPods returned")
+        requestControls(next, returningTo: output, keepBudget: true, reason: "AirPods returned")
     }
 
     // MARK: Hands-free across sleep, lock and relaunch
@@ -583,8 +589,10 @@ final class Controller {
     // Rearm only what a person could arm by hand right now: AirPods as the
     // output, Skydive open with voice off, Accessibility and Stop on mute
     // press. Never launch Skydive or send it a command. Waiting uses Core
-    // Audio notifications and a few retries while Skydive loads, not polling.
-    private func rearmHandsFree(_ why: String, retries: Int = 3) {
+    // Audio and app notifications. While Skydive loads it also rechecks after
+    // 2, 4, 8, 16, 32 and 60 seconds, then waits for the next event.
+    static let rearmRetries = 6
+    private func rearmHandsFree(_ why: String, retries: Int = rearmRetries) {
         guard rearmPending, !suspended else { return }
         if rearmWatch == nil {
             let watch = AirPodsReturn(uid: nil, controls: nil)
@@ -614,11 +622,17 @@ final class Controller {
                 self.lastCheck = reading.diagnostics
                 guard reading.quiet else {
                     if !self.externalVoice { self.idleStatus = Self.idleStatus(for: reading) }
-                    self.trace("Hands-free rearm waiting · Check Skydive")
                     // Skydive can still be loading after login. Voice belongs to
                     // someone else and waits for a quiet status check instead.
-                    if !reading.hasVoiceActivity && retries > 0 {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + Double(1 << (4 - retries))) { [weak self] in
+                    let retry = !reading.hasVoiceActivity && retries > 0
+                    if retries == Self.rearmRetries {
+                        self.trace("Hands-free rearm waiting · Check Skydive")
+                    } else if !retry {
+                        self.trace("Hands-free rearm waiting · Switch to Skydive or open DiveKey to retry")
+                    }
+                    if retry {
+                        let delay = min(60, Double(1 << (Self.rearmRetries + 1 - retries)))
+                        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                             guard let self, self.rearmRevision == revision else { return }
                             self.rearmHandsFree(why, retries: retries - 1)
                         }
@@ -826,9 +840,9 @@ final class Controller {
     func toggle(_ via: String) {
         if hasSession { stop(via) } else { start(via) }
     }
-    private func disarmHandsFree() {
+    private func disarmHandsFree(keepChoice: Bool = false) {
         pendingReturn = nil
-        keepHandsFree = false
+        if !keepChoice { keepHandsFree = false }
         guard handsFree else { return }
         restoreAudio()
         stems.disarm()
@@ -891,6 +905,7 @@ final class Controller {
         brief = briefTest
         lastSignal = ""
         warned = false
+        stopKeepsChoice = false
         recording = false
         lostControlSince = nil
         closedSince = nil
@@ -1006,7 +1021,7 @@ final class Controller {
         if phase == .idle {
             releaseInput()
             restoreAudio()
-            disarmHandsFree()
+            disarmHandsFree(keepChoice: stopKeepsChoice)
             stemRouter.blockRestarts(at: now)
             state = "Start canceled"; info = "Released before Start Voice was sent."; update(); return
         }
@@ -1154,11 +1169,17 @@ final class Controller {
             }
         case .ended:
             cancelObservers()
-            if handsFree {
-                if recording && !warned {
+            if recording && !warned {
+                if handsFree {
                     stems.controls?.setBusy(false)
                     trace("Hands-free ready · Voice off · Still armed")
-                } else { disarmHandsFree() }
+                }
+            } else if handsFree {
+                disarmHandsFree()
+            } else {
+                // Sleep or lock already released the controls. An unverified
+                // start still needs a manual check before hands-free returns.
+                keepHandsFree = false
             }
             checkAfterStop(tag)
             if startedHere && s.quiet { beginTaskCheck(snap) }
@@ -1185,7 +1206,7 @@ final class Controller {
             fail(phase == .uncertain ? "Off is unconfirmed. Use Session → Stop Voice and retry Stop here." : "No enabled Start Voice. Check Skydive setup and its English Session menu.")
         case .canceled:
             restoreAudio()
-            disarmHandsFree()
+            disarmHandsFree(keepChoice: stopKeepsChoice)
             cancelObservers()
             if s.quiet { checkAfterStop(tag) }
             if externalVoice {

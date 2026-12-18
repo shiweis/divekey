@@ -88,11 +88,14 @@ final class StemInput {
     var controls: ExclusiveControls?
     var routeSummary: String { isArmed ? "on" : "off" }
     var squeeze: SingleSqueeze?
-    func arm(mode: StemMode, controls: ExclusiveControls? = nil, returningTo: AirPodsRoute? = nil) throws {
+    private(set) var keptBudget: Bool?
+    func arm(mode: StemMode, controls: ExclusiveControls? = nil, returningTo: AirPodsRoute? = nil,
+             keepBudget: Bool = false) throws {
         enum Failure: Error { case outputChanged }
         guard let route = Self.airPodsRoute, returningTo == nil || route == returningTo else {
             throw Failure.outputChanged
         }
+        keptBudget = keepBudget
         squeeze = mode == .toggle ? SingleSqueeze() : nil
         self.controls = controls
         armedRoute = route
@@ -1229,7 +1232,7 @@ for mode in StemMode.allCases {
         DispatchQueue.advance(0.6)
         expect(c.waitingForAirPods && !c.stems.isArmed)
         DispatchQueue.advance(0.5)
-        expect(!c.waitingForAirPods && c.handsFree && c.stems.armedOutput == 2)
+        expect(!c.waitingForAirPods && c.handsFree && c.stems.armedOutput == 2 && c.stems.keptBudget == true)
         expect(c.stems.controls !== original && c.stems.controls?.mode == mode)
         if mode == .toggle { expect(c.stems.squeeze !== oldFilter) }
         expect(!c.eventText.contains("original-pair") && !c.eventText.contains("other-pair"))
@@ -1351,7 +1354,7 @@ for mode in StemMode.allCases {
         expect(!c.stems.isArmed && Sky.checks == 0) // The output must hold for a second.
         DispatchQueue.advance(0.2)
         expect(c.handsFree && !c.rearmPending && c.stems.controls !== original && c.stems.controls?.mode == mode)
-        expect(StemInput.outputChanged == nil && Sky.presses.isEmpty)
+        expect(StemInput.outputChanged == nil && Sky.presses.isEmpty && c.stems.keptBudget == false)
         func squeeze() {
             if mode == .toggle { c.stems.squeezePress() } else { c.stems.deliver(.next) }
         }
@@ -1435,6 +1438,69 @@ scenario("a paused hands-free retries while Skydive loads, without polling") { c
     c.toggleExclusive()
     DispatchQueue.advance(60)
     expect(Sky.checks == 3 && !c.stems.isArmed)
+}
+
+scenario("a paused hands-free stops retrying after two minutes until Skydive is used") { c in
+    c.lowerAudio = false
+    c.suspend("Screen lock")
+    Sky.active = true
+    Sky.activeReading = Reading(note: "Skydive is still loading")
+    c.resume("Unlocked")
+    DispatchQueue.advance(1.1) // Checks now, then after 2, 4, 8, 16, 32 and 60 more seconds.
+    expect(Sky.checks == 1 && c.idleStatus == .closed && c.rearmPending)
+    expect(panel(c).title == "Skydive closed")
+    DispatchQueue.advance(122)
+    expect(Sky.checks == 7 && !c.stems.isArmed)
+    DispatchQueue.advance(600)
+    expect(Sky.checks == 7 && c.eventText.contains("Switch to Skydive or open DiveKey to retry"))
+    Sky.active = false
+    c.retryHandsFree("Skydive active")
+    DispatchQueue.advance(0)
+    expect(c.handsFree && Sky.checks == 8 && Sky.presses.isEmpty)
+    c.toggleExclusive()
+}
+
+scenario("sleep during a hands-free start keeps hands-free for after wake") { c in
+    c.lowerAudio = false
+    // Before Start Voice: the start is simply canceled.
+    c.stems.deliver(.next)
+    expect(c.phase == .opening)
+    c.suspend("Sleeping")
+    expect(!c.hasSession && Sky.presses.isEmpty && c.keepHandsFree && c.rearmPending)
+    c.resume("Awake")
+    DispatchQueue.advance(1.1)
+    expect(c.handsFree)
+    // A shortcut start that launches Skydive while hands-free waits for AirPods.
+    c.suspend("Screen lock")
+    StemInput.select(nil)
+    c.resume("Unlocked")
+    Sky.running = nil
+    Sky.coldLaunch = { Sky.running = 1 }
+    defer { Sky.coldLaunch = nil }
+    c.start("Shortcut")
+    expect(c.phase == .opening && c.rearmPending)
+    c.suspend("Sleeping")
+    DispatchQueue.advance(2)
+    expect(!c.hasSession && c.keepHandsFree && c.rearmPending && Sky.presses.isEmpty)
+    StemInput.select(1)
+    c.resume("Awake")
+    DispatchQueue.advance(1.1)
+    expect(c.handsFree)
+    c.toggleExclusive()
+}
+
+scenario("an unverified start stopped by sleep keeps hands-free off") { c in
+    c.lowerAudio = false
+    Sky.activeReading = Reading(open: true, stop: true, input: false, indicator: "Connecting")
+    c.stems.deliver(.next)
+    DispatchQueue.advance(0.3)
+    expect(c.phase == .starting && Sky.presses == [true])
+    c.suspend("Sleeping")
+    DispatchQueue.advance(2)
+    expect(!c.hasSession && Sky.presses == [true, false] && !c.keepHandsFree && !c.rearmPending)
+    c.resume("Awake")
+    DispatchQueue.advance(3)
+    expect(!c.stems.isArmed && StemInput.outputChanged == nil)
 }
 
 for reason in ["cancel", "Practice", "mute stop off", "basic controls", "Stop Voice"] {

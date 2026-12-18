@@ -94,7 +94,10 @@ final class StemInput: NSObject, AVAudioPlayerDelegate {
         init(_ message: String) { errorDescription = message }
     }
 
-    func arm(mode: StemMode, controls: ExclusiveControls? = nil, returningTo expected: AirPodsRoute? = nil) throws {
+    /// `keepBudget` carries the reclaim history across a return of the same
+    /// AirPods. Every other arming, including a rearm after sleep, starts fresh.
+    func arm(mode: StemMode, controls: ExclusiveControls? = nil, returningTo expected: AirPodsRoute? = nil,
+             keepBudget: Bool = false) throws {
         precondition(Thread.isMainThread)
         guard !isArmed else { return }
         guard let device = Self.airPodsOutputID else {
@@ -104,7 +107,7 @@ final class StemInput: NSObject, AVAudioPlayerDelegate {
         if let expected, device != expected.device || uid != expected.uid {
             throw Failure("AirPods changed while rearming. Check your output.")
         }
-        if expected == nil { budget = ReclaimBudget() }
+        if !keepBudget { budget = ReclaimBudget() }
         let silence = try Self.silentPlayer()
         output = device
         outputUID = uid
