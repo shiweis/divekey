@@ -32,7 +32,7 @@ final class Dashboard: NSView {
 
     // Settings
     private static let field = inner - 100
-    private(set) var lowerAudio, macMicrophone, resumeOnReturn, sound, login, taskLimit: NSButton!
+    private(set) var lowerAudio, macMicrophone, resumeOnReturn, askOnConnect, sound, login, taskLimit: NSButton!
     let dimmingStrength = NSSegmentedControl(labels: DimmingStrength.allCases.map { $0.title },
                                              trackingMode: .selectOne, target: nil, action: nil)
     private let micHint = Dashboard.text("", .caption, width: field - 20, lines: 3)
@@ -114,6 +114,8 @@ final class Dashboard: NSView {
         macMicrophone.toolTip = "Switches the Mac’s default input to the built-in microphone for each live session, then switches it back."
         resumeOnReturn = check("Turn controls back on when AirPods return", #selector(App.setResumeOnReturn))
         resumeOnReturn.toolTip = "Works when the same AirPods are the Mac’s sound output again. Locking or sleeping the Mac ends the wait."
+        askOnConnect = check("Ask to turn on controls when AirPods connect", #selector(App.setAskOnConnect))
+        askOnConnect.toolTip = "Shows a small prompt under the menu bar icon while AirPods controls are off. DiveKey never turns them on without asking."
         sound = check("Play sounds", #selector(App.sounds))
         preview = push("Preview", #selector(App.preview))
         preview.toolTip = "Plays the tap, the rising and falling chimes and the one-minute beep."
@@ -144,6 +146,7 @@ final class Dashboard: NSView {
             [key("AirPods:"), Self.column([resumeOnReturn, Self.indent(Self.text(
                 "After your AirPods switch to iPhone and back. Voice stays off until you squeeze.",
                 .caption, width: Self.field - 20, lines: 2))], spacing: 2)],
+            [NSGridCell.emptyContentView, askOnConnect],
             [key("Sounds:"), Self.column([Self.row([sound, preview], spacing: 12), Self.indent(reminder)], spacing: 2)],
             [key("Shortcuts:"), Self.column([presets, shortcutHelp], spacing: 4)],
             [key("Task limit:"), Self.column([Self.row([taskLimit, taskMinutes, taskStepper, taskUnits], spacing: 4),
@@ -374,6 +377,7 @@ final class Dashboard: NSView {
             "Keeps AirPods music at full quality while you talk. Skydive hears you through the Mac, so stay near it."
         micHint.textColor = c.inputWarning == nil ? .secondaryLabelColor : .systemOrange
         resumeOnReturn.state = c.resumeOnReturn ? .on : .off
+        askOnConnect.state = c.askOnConnect ? .on : .off
         preview.isEnabled = !busy
         reminder.stringValue = sound.state == .on
             ? "A tap when DiveKey hears a squeeze, a rising chime when Skydive listens and a falling chime when it stops. A soft beep after one minute."

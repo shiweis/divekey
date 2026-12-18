@@ -23,6 +23,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var stopDeviceUpdates: (() -> Void)?
     let cues = Cues()
     let updates = Updates()
+    private let prompt = AirPodsPrompt()
+    private var connections: AirPodsConnections?
     private var updateReminder: NSTitlebarAccessoryViewController?
     private var previewID = 0
     var measuring = false
@@ -55,12 +57,13 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.delegate = self
         panel.contentView = ui
         // Defaults for a first launch. Saved choices always win.
-        prefs.register(defaults: ["lowerAudio": true, "resumeOnReturn": true,
+        prefs.register(defaults: ["lowerAudio": true, "resumeOnReturn": true, "askOnConnect": true,
                                   "dimmingStrength": DimmingStrength.medium.rawValue])
         prefs.removeObject(forKey: "live") // Dry run is never remembered.
         let mode = StemMode(rawValue: prefs.string(forKey: "stemMode") ?? "") ?? .separate
         c.setStemMode(mode)
         c.resumeOnReturn = prefs.bool(forKey: "resumeOnReturn")
+        c.askOnConnect = prefs.bool(forKey: "askOnConnect")
         c.lowerAudio = prefs.bool(forKey: "lowerAudio")
         if let choice = prefs.string(forKey: "dimmingStrength").flatMap(DimmingStrength.init(rawValue:)) {
             c.dimmingStrength = choice
@@ -71,7 +74,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ui.sound.state = prefs.bool(forKey: "silent") ? .off : .on
         ui.login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         panel.center()
-        c.update = { [weak self] in self?.render() }
+        c.update = { [weak self] in self?.render(); self?.reviewPrompt() }
         c.eventsChanged = { [weak self] in self?.refreshEvents() }
         c.show = { [weak self] in self?.present() }
         c.cuesEnabled = { [weak self] in self?.ui.sound.state == .on }
@@ -102,6 +105,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         pauses = currentPauses()
         if pauses.isEmpty { c.resume("Launch") } else { c.suspend("Sleeping or locked · AirPods controls off") }
+        watchConnections()
         if !launchedAtLogin {
             present()
             if c.trusted && !panel.isKeyWindow { c.check() }
@@ -150,6 +154,45 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard app?.bundleIdentifier == Sky.bundle else { return }
         confirmInUse()
         c.retryHandsFree(note.name == NSWorkspace.didLaunchApplicationNotification ? "Skydive opened" : "Skydive active")
+    }
+    // MARK: Asking when AirPods connect
+
+    /// Watch for AirPods connecting only while DiveKey may ask.
+    private func watchConnections() {
+        guard c.askOnConnect else { connections = nil; prompt.close(); return }
+        guard connections == nil else { return }
+        let watch = AirPodsConnections()
+        watch.connected = { [weak self] in self?.airPodsConnected() }
+        watch.away = { [weak self] in self?.prompt.close() }
+        if watch.start() { connections = watch }
+    }
+    /// Ask, never turn the controls on silently: a squeeze meant for music
+    /// would start voice instead.
+    private func airPodsConnected() {
+        guard c.offersControls else { return }
+        c.record("AirPods connected · Asked about AirPods controls")
+        prompt.show(below: item) { [weak self] answer in self?.answerPrompt(answer) }
+    }
+    private func answerPrompt(_ answer: AirPodsPrompt.Answer) {
+        switch answer {
+        case .turnOn:
+            c.chooseHandsFree("AirPods connected")
+            // Show what the controls wait for when the person has to act.
+            if c.rearmPending && (!c.trusted || Sky.running == nil || c.externalVoice) { present() }
+        case .notNow:
+            c.record("AirPods controls prompt · Not now")
+        case .never:
+            c.record("AirPods controls prompt · Don’t ask again")
+            c.askOnConnect = false
+            prefs.set(false, forKey: "askOnConnect")
+            watchConnections()
+            render()
+        }
+    }
+    /// Close the question once it no longer applies, for example after the
+    /// switch turned the controls on or the Mac locked.
+    private func reviewPrompt() {
+        if prompt.isShown && !c.offersControls { prompt.close() }
     }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {
         present()
@@ -310,6 +353,12 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     @objc func setArm() { c.arm(ui.arm.state == .on); refresh() }
     @objc func reclaimControls() { c.reclaimControls(); refresh() }
+    @objc func setAskOnConnect() {
+        c.askOnConnect = ui.askOnConnect.state == .on
+        prefs.set(c.askOnConnect, forKey: "askOnConnect")
+        watchConnections()
+        refresh()
+    }
     @objc func setResumeOnReturn() {
         c.resumeOnReturn = ui.resumeOnReturn.state == .on
         prefs.set(c.resumeOnReturn, forKey: "resumeOnReturn")
@@ -514,6 +563,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     func applicationWillTerminate(_ note:Notification) {
         stopDeviceUpdates?()
+        connections = nil
+        prompt.close()
         c.finishInput()
         c.restoreAudio()
         c.cancelObservers(); c.keys.unregister(); c.stems.disarm()

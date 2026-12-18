@@ -77,6 +77,15 @@ final class Controller {
     private var rearmRevision = 0
     /// Hands-free is off for now and comes back by itself.
     var rearmPending: Bool { keepHandsFree && !handsFree && !waitingForAirPods }
+    /// Ask to turn on AirPods controls when AirPods connect. Don't ask again
+    /// turns it off, and Settings turns it back on.
+    var askOnConnect = true
+    /// AirPods controls are off and nothing will bring them back by itself,
+    /// so connecting AirPods may ask about them. Never asleep or locked, and
+    /// never during a dry run.
+    var offersControls: Bool {
+        askOnConnect && !suspended && !testOnly && !stems.isArmed && !keepHandsFree && !waitingForAirPods
+    }
     private var controlsChangedAt = 0.0
     var onExit: (() -> Void)?
     private var version = 0
@@ -578,6 +587,23 @@ final class Controller {
         trace("Hands-free on at last quit · Rearms when ready")
         update()
     }
+
+    /// The person chose AirPods controls when asked as AirPods connected. They
+    /// come on through the same checks as a rearm: AirPods as the output,
+    /// Skydive open with voice off, Accessibility. Never opens Skydive.
+    func chooseHandsFree(_ why: String) {
+        guard !suspended, !testOnly, !stems.isArmed, !keepHandsFree, !waitingForAirPods else { return }
+        armIssue = nil
+        bluetoothStop = true
+        keepHandsFree = true
+        action = "Turning on AirPods controls"
+        trace(why + " · AirPods controls chosen · Turns on when ready")
+        rearmHandsFree(why)
+        update()
+    }
+
+    /// Adds a line to the event log.
+    func record(_ event: String) { trace(event) }
 
     /// An event that can unblock a pending rearm, such as Skydive opening.
     func retryHandsFree(_ why: String) { rearmHandsFree(why) }
