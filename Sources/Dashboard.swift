@@ -115,7 +115,7 @@ final class Dashboard: NSView {
         resumeOnReturn = check("Turn controls back on when AirPods return", #selector(App.setResumeOnReturn))
         resumeOnReturn.toolTip = "Works when the same AirPods are the Mac’s sound output again. Locking or sleeping the Mac ends the wait."
         askOnConnect = check("Ask to turn on controls when AirPods connect", #selector(App.setAskOnConnect))
-        askOnConnect.toolTip = "Shows a small prompt under the menu bar icon while AirPods controls are off. DiveKey never turns them on without asking."
+        askOnConnect.toolTip = "Shows a small prompt under the menu bar icon, or in the top right corner when the icon is hidden. DiveKey never turns them on without asking."
         sound = check("Play sounds", #selector(App.sounds))
         preview = push("Preview", #selector(App.preview))
         preview.toolTip = "Plays the tap, the rising and falling chimes and the one-minute beep."

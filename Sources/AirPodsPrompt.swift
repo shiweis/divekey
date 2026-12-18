@@ -1,8 +1,9 @@
 import AppKit
 
 /// Asks whether to turn on AirPods controls when AirPods connect. A small
-/// panel under the menu bar icon: it never takes focus from the app in front,
-/// and DiveKey closes it once the question no longer applies.
+/// panel under an anchor such as the menu bar icon, or in the top right
+/// corner without one. It never takes focus from the app in front, and
+/// DiveKey closes it once the question no longer applies.
 final class AirPodsPrompt: NSObject {
     enum Answer { case turnOn, notNow, never }
     static let title = "AirPods connected"
@@ -13,7 +14,8 @@ final class AirPodsPrompt: NSObject {
     private var reply: ((Answer) -> Void)?
     var isShown: Bool { panel != nil }
 
-    func show(below item: NSStatusItem?, reply: @escaping (Answer) -> Void) {
+    /// `anchor` is a visible rectangle in screen coordinates.
+    func show(below anchor: NSRect?, reply: @escaping (Answer) -> Void) {
         close()
         self.reply = reply
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 100),
@@ -32,7 +34,7 @@ final class AirPodsPrompt: NSObject {
         panel.contentView = content
         panel.setContentSize(content.fittingSize)
         panel.setAccessibilityLabel(Self.title)
-        place(panel, below: item)
+        place(panel, below: anchor)
         panel.orderFrontRegardless()
         self.panel = panel
         NSAccessibility.post(element: panel, notification: .announcementRequested, userInfo: [
@@ -121,19 +123,39 @@ final class AirPodsPrompt: NSObject {
         return button
     }
 
-    /// Under the menu bar icon, or in the top right corner when the icon is
-    /// hidden, as notifications appear.
-    private func place(_ panel: NSPanel, below item: NSStatusItem?) {
+    /// Under the anchor, kept on its screen. Without one, in the top right
+    /// corner of the screen with the menu bar, where notifications appear.
+    private func place(_ panel: NSPanel, below anchor: NSRect?) {
         let size = panel.frame.size
-        if let button = item?.button, let window = button.window, let screen = window.screen,
-           window.occlusionState.contains(.visible) {
-            let anchor = window.convertToScreen(button.convert(button.bounds, to: nil))
+        if let anchor, let screen = NSScreen.screens.first(where: { $0.frame.intersects(anchor) }) {
             let frame = screen.visibleFrame
             let x = min(max(anchor.midX - size.width / 2, frame.minX + 8), frame.maxX - size.width - 8)
-            panel.setFrameTopLeftPoint(NSPoint(x: x, y: min(anchor.minY, frame.maxY) - 6))
-        } else if let frame = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame {
+            let top = min(anchor.minY - 6, frame.maxY - 6)
+            panel.setFrameTopLeftPoint(NSPoint(x: x, y: max(top, frame.minY + size.height)))
+        } else if let frame = (NSScreen.screens.first ?? NSScreen.main)?.visibleFrame {
             panel.setFrameTopLeftPoint(NSPoint(x: frame.maxX - size.width - 12, y: frame.maxY - 12))
         }
+    }
+
+    /// The menu bar icon's frame on screen, or nil when macOS hides it: with
+    /// the menu bar hidden, or behind the camera notch when the menu bar is
+    /// full.
+    static func visibleFrame(of item: NSStatusItem?) -> NSRect? {
+        guard let button = item?.button, let window = button.window, let screen = window.screen,
+              window.isVisible, window.occlusionState.contains(.visible) else { return nil }
+        let frame = window.convertToScreen(button.convert(button.bounds, to: nil))
+        let shown = shows(frame, on: screen.frame, besideNotch: screen.auxiliaryTopLeftArea.flatMap { left in
+            screen.auxiliaryTopRightArea.map { (left: left.width, right: $0.width) }
+        })
+        return shown ? frame : nil
+    }
+
+    /// Menu bar items show only on the screen and beside the notch. The
+    /// notch's edges follow from the widths of the clear areas on either side.
+    static func shows(_ icon: NSRect, on screen: NSRect, besideNotch clear: (left: CGFloat, right: CGFloat)?) -> Bool {
+        guard !icon.isEmpty, screen.contains(icon) else { return false }
+        guard let clear else { return true }
+        return icon.maxX <= screen.minX + clear.left || icon.minX >= screen.maxX - clear.right
     }
 
     private static func rounded(_ radius: CGFloat) -> NSImage {

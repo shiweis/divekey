@@ -220,6 +220,24 @@ test("the silent loop is one second of 16-bit mono PCM zeros") {
     expect(abs(player.duration - 1) < 0.01 && player.numberOfChannels == 1)
 }
 
+// MARK: Where the AirPods prompt appears
+
+test("the prompt anchors to a menu bar icon only when it shows beside the notch") {
+    let screen = NSRect(x: 0, y: 0, width: 1470, height: 956)
+    let clear = (left: CGFloat(660), right: CGFloat(625)) // The notch spans x 660 to 845.
+    func icon(_ x: CGFloat) -> NSRect { NSRect(x: x, y: 924, width: 24, height: 32) }
+    expect(AirPodsPrompt.shows(icon(1000), on: screen, besideNotch: clear))
+    expect(AirPodsPrompt.shows(icon(300), on: screen, besideNotch: clear))
+    expect(!AirPodsPrompt.shows(icon(700), on: screen, besideNotch: clear)) // Behind the notch.
+    expect(!AirPodsPrompt.shows(icon(650), on: screen, besideNotch: clear)) // Partly behind it.
+    expect(AirPodsPrompt.shows(icon(700), on: screen, besideNotch: nil)) // No notch.
+    expect(!AirPodsPrompt.shows(icon(-30), on: screen, besideNotch: nil)) // Off screen.
+    expect(!AirPodsPrompt.shows(.zero, on: screen, besideNotch: nil))
+    // A second display to the left has negative coordinates.
+    let left = NSRect(x: -1920, y: 0, width: 1920, height: 1080)
+    expect(AirPodsPrompt.shows(NSRect(x: -400, y: 1048, width: 24, height: 32), on: left, besideNotch: nil))
+}
+
 // MARK: Update settings
 
 func repoInfo(publicKey: String?) -> [String: Any] {
