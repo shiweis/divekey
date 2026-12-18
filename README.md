@@ -30,6 +30,8 @@ Control Skydive on your Mac from your AirPods. Squeeze twice to start talking. S
 3. Select your AirPods as the Mac's sound output, click **Try AirPods · 10m** and squeeze.
 4. For real voice, click **Enable Accessibility**, allow DiveKey in System Settings, then turn **Practice only** off.
 
+Releases, once published, are not notarized by Apple. macOS blocks the first launch: click **Done**, then open **System Settings → Privacy & Security**, click **Open Anyway** next to the DiveKey message and confirm with your password. After that, DiveKey updates itself. [Install a published build](docs/DISTRIBUTION.md#install-a-published-build) has every step, including the checksum.
+
 The [guide](docs/GUIDE.md) covers hands-free mode, every setting and troubleshooting. The [findings log](docs/FINDINGS.md) records what hardware tests showed about AirPods, macOS and Skydive.
 
 ## Good to know
@@ -41,18 +43,18 @@ The [guide](docs/GUIDE.md) covers hands-free mode, every setting and troubleshoo
 
 ## Privacy
 
-DiveKey has no telemetry, network service, speech recognition, microphone permission request or audio input stream. Skydive itself handles the microphone and the screen. Some optional features read timestamps from filtered macOS system logs and discard the log text. Accessibility grants broad control over apps, so review the source before granting it. See [Privacy and limitations](docs/GUIDE.md#privacy-and-limitations) for each feature.
+DiveKey has no telemetry, speech recognition, microphone permission request or audio input stream. Its only network use is checking GitHub for updates, which it asks about on the second launch. You can also check by hand. Builds from source without an update key never check. Skydive itself handles the microphone and the screen. Some optional features read timestamps from filtered macOS system logs and discard the log text. Accessibility grants broad control over apps, so review the source before granting it. See [Privacy and limitations](docs/GUIDE.md#privacy-and-limitations) for each feature.
 
 ## Build and test
 
-You need a Mac with a recent Xcode toolchain. There are no external libraries.
+You need a Mac with a recent Xcode toolchain. The first build downloads [Sparkle](https://sparkle-project.org) 2.11.0, the update framework, from GitHub and checks its SHA-256 checksum. Everything else uses macOS frameworks.
 
 ```sh
 ./test.sh     # synthetic tests; no AirPods, Skydive or permissions needed
 ./build.sh    # builds build/DiveKey.app with an ad hoc signature
 ```
 
-The build is not notarized. A rebuild or move can require allowing Accessibility for the new copy again. Set `SIGN_IDENTITY` to use your own signing identity.
+The build also writes debug symbols to `build/DiveKey.app.dSYM`. It is not notarized. A rebuild or move can require allowing Accessibility for the new copy again. Set `SIGN_IDENTITY` to use your own signing identity.
 
 Two optional diagnostics build with `./build-stem-probe.sh` ([AirPods probe](Tools/StemProbe/README.md)) and `./build-progress-probe.sh` ([Skydive probe](Tools/ProgressProbe/README.md)). Release packaging is described in [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md).
 

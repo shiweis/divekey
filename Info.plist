@@ -12,5 +12,10 @@
 <key>CFBundleIconFile</key><string>DiveKey.icns</string>
 <key>LSUIElement</key><true/>
 <key>LSMultipleInstancesProhibited</key><true/>
+<key>SUFeedURL</key><string>https://github.com/shiweis/divekey/releases/latest/download/appcast.xml</string>
+<key>SUVerifyUpdateBeforeExtraction</key><true/>
+<key>SURequireSignedFeed</key><true/>
+<key>SURequireFeedBundleIdentifier</key><true/>
+<key>SUAllowsPackageUpdates</key><false/>
 <key>NSMotionUsageDescription</key><string>When you enable double nod, DiveKey reads headphone motion during voice or practice to detect a stop gesture.</string>
 </dict></plist>
