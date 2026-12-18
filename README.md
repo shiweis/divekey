@@ -17,7 +17,8 @@ Control Skydive on your Mac from your AirPods or other Bluetooth headphones. Squ
 - **Saves usage.** Skydive counts listening time toward your allowance, even when you are silent. Turning the mic off when you finish talking stops that.
 - **Offers two gestures.** A single squeeze to start and stop, the default, or a double squeeze to start and a single squeeze to stop.
 - **Takes media controls back.** When a music app claims the AirPods controls, DiveKey asks for them again.
-- **Lowers other audio while you talk.** Music gets quieter during voice and fades back afterwards.
+- **Lowers other audio while you talk.** Music gets quieter during voice and fades back afterwards. This is on by default. Choose **Light**, **Medium** or **Strong** in **Settings**.
+- **Can stop a forgotten task.** Turn on **Settings → Task limit** and DiveKey stops the Skydive task a set time after voice goes off, 15 minutes unless you change it, so it doesn’t keep using your allowance in the background. The limit is off by default and stops the task even if Skydive is still working. See [Why voice and task controls are separate](docs/GUIDE.md#why-voice-and-task-controls-are-separate).
 - **Tells you what happened.** A rising chime means Skydive is ready to listen. A falling chime means voice stopped.
 - **Shows its status beside Skydive.** A small **D** next to Skydive’s floating panel mirrors the menu bar icon, so you can see it when the menu bar icon is hidden behind the notch. Click it to open DiveKey.
 
