@@ -2,6 +2,8 @@
 
 A useful bug report can be as short as “Double squeeze started a dry run, but during live voice my single squeeze skipped a song.” Include the DiveKey and macOS versions, controls you enabled, input and output types, and how you confirmed voice was off. Report possible security issues [privately](SECURITY.md).
 
+**Tried other headphones?** [Open a device report](https://github.com/shiweis/divekey/issues/new?template=device.yml) for any AirPods or headphones not listed under [Tested devices](docs/GUIDE.md#tested-devices), whether they worked or not. Name the model, not your device’s name, and start with a dry run.
+
 Keep private material out of issues, commits and pull requests. Summarize what happened in your own words. Leave out device names, account details, screenshots, transcripts, raw logs, captures and signing files.
 
 ## Check a change locally

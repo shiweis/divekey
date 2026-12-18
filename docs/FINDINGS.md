@@ -109,4 +109,4 @@ This is a correlation in one session. The messages do not identify the earbud, a
 
 ## What these tests do not cover
 
-Speech recognition quality, loudness at the ear, other AirPods models and generic Bluetooth headsets, other macOS versions, browsers other than Chrome, ad breaks and playlist transitions, single squeeze across a device handoff, and the task time limit at its default length.
+Speech recognition quality, loudness at the ear, other AirPods models and generic Bluetooth headsets, other macOS versions, browsers other than Chrome, ad breaks and playlist transitions, single squeeze across a device handoff, double nod, and the task time limit at its default length. [Tested devices](GUIDE.md#tested-devices) lists what we know about other headphones. To add yours, [open a device report](https://github.com/shiweis/divekey/issues/new?template=device.yml).
