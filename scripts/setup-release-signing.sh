@@ -89,8 +89,12 @@ if [[ "$current" == "$public_key" ]]; then
 elif [[ -n "$current" ]]; then
     fail "Info.plist has a different SUPublicEDKey. Installed copies trust that key. Import its private key with generate_keys -f instead of replacing it."
 else
-    plutil -insert SUPublicEDKey -string "$public_key" Info.plist
+    # Add one line next to the feed URL. plutil -insert would reformat the file.
+    awk -v k="$public_key" '/<key>SUFeedURL<\/key>/ { print "<key>SUPublicEDKey</key><string>" k "</string>" } { print }' \
+        Info.plist > Info.plist.new && mv Info.plist.new Info.plist
     plutil -lint Info.plist >/dev/null
+    [[ "$(plutil -extract SUPublicEDKey raw -o - Info.plist)" == "$public_key" ]] ||
+        fail "Couldn't add SUPublicEDKey to Info.plist. Add it by hand: $public_key"
     echo "Added SUPublicEDKey to Info.plist. Commit that change. It is the public half only."
 fi
 exported="$backup/sparkle-$account-private-key.txt"

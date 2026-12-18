@@ -12,6 +12,7 @@
 <key>CFBundleIconFile</key><string>DiveKey.icns</string>
 <key>LSUIElement</key><true/>
 <key>LSMultipleInstancesProhibited</key><true/>
+<key>SUPublicEDKey</key><string>/FyUFQwbEfOUX6ZKj+vBZENW20MepkVsWlNcP2a9xRU=</string>
 <key>SUFeedURL</key><string>https://github.com/shiweis/divekey/releases/latest/download/appcast.xml</string>
 <key>SUVerifyUpdateBeforeExtraction</key><true/>
 <key>SURequireSignedFeed</key><true/>
