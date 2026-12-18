@@ -22,6 +22,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let ui = Dashboard(frame: Dashboard.boundsRect)
     private var stopDeviceUpdates: (() -> Void)?
     let cues = Cues()
+    let updates = Updates()
+    private var updateReminder: NSTitlebarAccessoryViewController?
     private var previewID = 0
     var measuring = false
     private var eventsWindow: NSWindow?
@@ -61,6 +63,13 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         c.sound = { [weak self] name in self?.play(name) ?? 0 }
         c.onExit = { [weak self] in if self?.pendingQuit == true { self?.finishQuit() } }
         c.setup()
+        updates.busy = { [weak self] in self?.c.hasSession == true }
+        updates.onReminder = { [weak self] version in self?.showUpdateReminder(version) }
+        updates.onPresent = {
+            if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+            NSApp.activate()
+        }
+        updates.start()
         if let preset = ShortcutPreset(rawValue: prefs.string(forKey: "shortcutPreset") ?? ""), preset != .automatic {
             chooseShortcuts(preset)
         }
@@ -131,6 +140,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let app = menu("DiveKey")
         app.addItem(withTitle: "Settings…", action: #selector(settings), keyEquivalent: ",").target = self
+        if Updates.configured {
+            app.addItem(withTitle: "Check for Updates…", action: #selector(Updates.checkForUpdates(_:)),
+                        keyEquivalent: "").target = updates
+        }
         app.addItem(.separator())
         app.addItem(withTitle: "Hide DiveKey", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(withTitle: "Quit DiveKey", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -146,6 +159,27 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func refresh() {
         ui.refreshRoute()
         render()
+    }
+    // A gentle reminder for a scheduled update found in the background.
+    private func showUpdateReminder(_ version: String?) {
+        if let old = updateReminder, let index = panel.titlebarAccessoryViewControllers.firstIndex(of: old) {
+            panel.removeTitlebarAccessoryViewController(at: index)
+        }
+        updateReminder = nil
+        guard let version else {
+            // The update session ended. Return to a menu bar app if no window is open.
+            if openWindows.isEmpty { NSApp.setActivationPolicy(.accessory) }
+            return
+        }
+        let button = NSButton(title: "Update \(version)…", target: updates, action: #selector(Updates.checkForUpdates(_:)))
+        button.bezelStyle = .accessoryBarAction
+        button.controlSize = .small
+        button.sizeToFit()
+        let accessory = NSTitlebarAccessoryViewController()
+        accessory.layoutAttribute = .trailing
+        accessory.view = button
+        panel.addTitlebarAccessoryViewController(accessory)
+        updateReminder = accessory
     }
     @discardableResult
     func play(_ name:String) -> TimeInterval {

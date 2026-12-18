@@ -206,4 +206,34 @@ test("the silent loop is one second of 16-bit mono PCM zeros") {
     expect(abs(player.duration - 1) < 0.01 && player.numberOfChannels == 1)
 }
 
-print("Passed \(passed) Skydive and AirPods adapter tests.")
+// MARK: Update settings
+
+func repoInfo(publicKey: String?) -> [String: Any] {
+    var info = NSDictionary(contentsOfFile: "Info.plist") as? [String: Any] ?? [:]
+    info["SUPublicEDKey"] = publicKey
+    return info
+}
+let sampleKey = Data(repeating: 7, count: 32).base64EncodedString()
+
+test("the shipped Info.plist enables updates once a public key is added") {
+    let info = repoInfo(publicKey: sampleKey)
+    expect(info["SUFeedURL"] as? String == "https://github.com/shiweis/divekey/releases/latest/download/appcast.xml")
+    expect(info["SURequireFeedBundleIdentifier"] as? Bool == true && info["SUAllowsPackageUpdates"] as? Bool == false)
+    expect(UpdateFeed.configured(info))
+    expect(!UpdateFeed.configured(repoInfo(publicKey: nil)))
+}
+
+test("updates stay off without a valid key, an https feed and signature checks") {
+    let good = repoInfo(publicKey: sampleKey)
+    func with(_ key: String, _ value: Any?) -> [String: Any] { var info = good; info[key] = value; return info }
+    expect(!UpdateFeed.configured(with("SUPublicEDKey", "")))
+    expect(!UpdateFeed.configured(with("SUPublicEDKey", "not base64")))
+    expect(!UpdateFeed.configured(with("SUPublicEDKey", Data(count: 16).base64EncodedString())))
+    expect(!UpdateFeed.configured(with("SUFeedURL", "http://github.com/appcast.xml")))
+    expect(!UpdateFeed.configured(with("SUFeedURL", "https:///appcast.xml")))
+    expect(!UpdateFeed.configured(with("SUFeedURL", nil)))
+    expect(!UpdateFeed.configured(with("SURequireSignedFeed", false)))
+    expect(!UpdateFeed.configured(with("SUVerifyUpdateBeforeExtraction", nil)))
+}
+
+print("Passed \(passed) Skydive, AirPods and update adapter tests.")
