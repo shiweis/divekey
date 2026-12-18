@@ -60,6 +60,23 @@ final class Controller {
             if !resumeOnReturn && waitingForAirPods { lost("AirPods return canceled · Stem controls off") }
         }
     }
+    // Hands-free is a standing choice. Sleep, lock and quit release the
+    // controls but keep the choice, so a later squeeze can't fall through to
+    // a music player. Disarming, Practice, a cancel and every safety disarm
+    // clear it.
+    private(set) var keepHandsFree = false {
+        didSet {
+            guard keepHandsFree != oldValue else { return }
+            if !keepHandsFree { endRearmWatch() }
+            handsFreeChoiceChanged(keepHandsFree)
+        }
+    }
+    var handsFreeChoiceChanged: (Bool) -> Void = { _ in }
+    private(set) var suspended = false
+    private var rearmWatch: AirPodsReturn?
+    private var rearmRevision = 0
+    /// Hands-free is off for now and comes back by itself.
+    var rearmPending: Bool { keepHandsFree && !handsFree && !waitingForAirPods }
     private var controlsChangedAt = 0.0
     var onExit: (() -> Void)?
     private var version = 0
@@ -92,7 +109,9 @@ final class Controller {
     static let closedConfirmation = 1.0
     private var closedSince: Double?
     private(set) var micUnverified = false
-    var bluetoothStop = false
+    var bluetoothStop = false {
+        didSet { if !bluetoothStop { keepHandsFree = false } } // Hands-free requires it.
+    }
     private let bluetooth = BluetoothMute()
     var eventsChanged: () -> Void = {}
     private let origin = ProcessInfo.processInfo.systemUptime
@@ -323,8 +342,11 @@ final class Controller {
         lastCheck = trusted ? "Check Skydive to inspect the Session menu." : "Accessibility needed for live controls."
         update()
     }
-    func lost(_ why: String, issue: Bool = false) {
+    /// Pass `rearm` only when the controls should come back by themselves:
+    /// sleep, lock, quit or an opted-in wait for the same AirPods.
+    func lost(_ why: String, issue: Bool = false, rearm: Bool = false) {
         pendingReturn = nil
+        if !rearm { keepHandsFree = false }
         trace(why)
         armIssue = issue ? why : nil
         stems.disarm()
@@ -341,8 +363,9 @@ final class Controller {
         guard !hasSession, !stems.isArmed, !waitingForAirPods else { return }
         controlsChangedAt = now
         testOnly = value
-        if value { clearTaskCheck() }
+        if value { clearTaskCheck(); keepHandsFree = false }
         update()
+        if !value { rearmHandsFree("Practice off") }
     }
     func setMotion(_ value: Bool) {
         motion = value
@@ -395,6 +418,7 @@ final class Controller {
     func arm(_ value: Bool) {
         if !value { lost("AirPods controls off"); return }
         guard !exclusive, !waitingForAirPods else { return }
+        keepHandsFree = false
         armIssue = nil
         do { try stems.arm(mode: stemMode); action = "AirPods armed · " + stemMode.instruction }
         catch { action = error.localizedDescription; armIssue = action }
@@ -403,6 +427,13 @@ final class Controller {
         update()
     }
     func toggleExclusive() {
+        if rearmPending {
+            keepHandsFree = false
+            action = "Hands-free stays off"
+            trace("Hands-free rearm canceled")
+            update()
+            return
+        }
         if waitingForAirPods {
             lost("AirPods return canceled · Stem controls off")
             return
@@ -417,16 +448,21 @@ final class Controller {
         requestControls(controls)
     }
 
-    private func requestControls(_ controls: ExclusiveControls?, returningTo output: AirPodsRoute? = nil) {
+    private func requestControls(_ controls: ExclusiveControls?, returningTo output: AirPodsRoute? = nil,
+                                 reason: String? = nil) {
         armIssue = nil
         let name = controls.map { $0.live ? "Hands-free" : "Exclusive practice" } ?? "Basic controls"
         do {
             try stems.arm(mode: stemMode, controls: controls, returningTo: output)
             controlsChangedAt = now
             stemRouter.blockRestarts(at: controlsChangedAt)
+            if handsFree {
+                keepHandsFree = true
+                endRearmWatch()
+            }
             reclaimStatus = handsFree ? "Hands-free armed · No time limit" : "Watching media controls · Practice only"
             action = name + " armed · " + stemMode.instruction
-            if output != nil { trace("AirPods returned · " + name + " rearmed · Wait 1s") }
+            if let reason { trace(reason + " · " + name + " rearmed · Wait 1s") }
             trace(name + " · requested Now Playing")
             if let controls, let deadline = controls.practiceDeadline {
                 DispatchQueue.main.asyncAfter(deadline: .now() + max(0, deadline - now)) { [weak self, weak controls] in
@@ -453,7 +489,7 @@ final class Controller {
             lost("Output changed. Check voice and rearm.", issue: true)
             return
         }
-        lost("AirPods away · Stem controls off")
+        lost("AirPods away · Stem controls off", rearm: true)
         pendingReturn = AirPodsReturn(uid: uid, controls: previous)
         if !hasSession { watchForReturn() }
         update()
@@ -505,7 +541,96 @@ final class Controller {
         let next = previous.map {
             ExclusiveControls(live: $0.live, mode: $0.mode, practiceDeadline: $0.practiceDeadline)
         }
-        requestControls(next, returningTo: output)
+        requestControls(next, returningTo: output, reason: "AirPods returned")
+    }
+
+    // MARK: Hands-free across sleep, lock and relaunch
+
+    /// Sleep, display sleep, screen lock, a switch to another user or quit.
+    /// Voice stops and the controls are released, but hands-free stays chosen.
+    func suspend(_ why: String) {
+        let quiet = suspended && !stems.isArmed && !waitingForAirPods && !hasSession
+        suspended = true
+        endRearmWatch()
+        guard !quiet else { return }
+        lost(why, rearm: true)
+        if keepHandsFree { trace("Hands-free paused · Rearms when the Mac is in use") }
+    }
+
+    /// The Mac is awake, unlocked and in use again, or DiveKey just launched.
+    func resume(_ why: String) {
+        suspended = false
+        rearmHandsFree(why)
+    }
+
+    /// Hands-free was chosen when DiveKey last quit. It requires Stop on mute press.
+    func restoreHandsFree() {
+        guard !keepHandsFree, !handsFree else { return }
+        bluetoothStop = true
+        keepHandsFree = true
+        trace("Hands-free on at last quit · Rearms when ready")
+        update()
+    }
+
+    /// An event that can unblock a pending rearm, such as Skydive opening.
+    func retryHandsFree(_ why: String) { rearmHandsFree(why) }
+
+    private func endRearmWatch() {
+        rearmWatch = nil
+        rearmRevision += 1
+    }
+
+    // Rearm only what a person could arm by hand right now: AirPods as the
+    // output, Skydive open with voice off, Accessibility and Stop on mute
+    // press. Never launch Skydive or send it a command. Waiting uses Core
+    // Audio notifications and a few retries while Skydive loads, not polling.
+    private func rearmHandsFree(_ why: String, retries: Int = 3) {
+        guard rearmPending, !suspended else { return }
+        if rearmWatch == nil {
+            let watch = AirPodsReturn(uid: nil, controls: nil)
+            // The first sample reports AirPods that are already the output
+            // once the route has held for a second.
+            let watching = watch.watch { [weak self, weak watch] _ in
+                guard let self, let watch, self.rearmWatch === watch else { return }
+                self.rearmHandsFree("AirPods ready")
+            }
+            if watching {
+                rearmWatch = watch
+                update()
+                return
+            }
+            trace("Can’t watch AirPods output · Hands-free rearm needs another event")
+        }
+        guard !hasSession, !stems.isArmed, !testOnly, canArmExclusive, Sky.running != nil,
+              let output = StemInput.airPodsRoute else { update(); return }
+        rearmRevision += 1
+        let revision = rearmRevision
+        worker.async { [weak self] in
+            let reading = Sky.inspect().reading
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.rearmRevision == revision, self.rearmPending, !self.suspended,
+                      !self.hasSession, !self.stems.isArmed, !self.testOnly, self.canArmExclusive,
+                      StemInput.airPodsRoute == output else { return }
+                self.lastCheck = reading.diagnostics
+                guard reading.quiet else {
+                    if !self.externalVoice { self.idleStatus = Self.idleStatus(for: reading) }
+                    self.trace("Hands-free rearm waiting · Check Skydive")
+                    // Skydive can still be loading after login. Voice belongs to
+                    // someone else and waits for a quiet status check instead.
+                    if !reading.hasVoiceActivity && retries > 0 {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + Double(1 << (4 - retries))) { [weak self] in
+                            guard let self, self.rearmRevision == revision else { return }
+                            self.rearmHandsFree(why, retries: retries - 1)
+                        }
+                    }
+                    self.update()
+                    return
+                }
+                self.idleStatus = .quiet
+                self.requestControls(ExclusiveControls(live: true, mode: self.stemMode), returningTo: output,
+                                     reason: why)
+            }
+        }
     }
     // Another player can take Now Playing while the silent stream is healthy.
     // Only a user request can restart it. Never claim ownership on playback alone.
@@ -684,6 +809,7 @@ final class Controller {
                 if self.externalVoice && self.waitingForAirPods {
                     self.lost("Voice outside DiveKey · AirPods return canceled", issue: true)
                 }
+                if x.quiet { self.rearmHandsFree("Skydive quiet") }
                 self.update()
             }
         }
@@ -702,6 +828,7 @@ final class Controller {
     }
     private func disarmHandsFree() {
         pendingReturn = nil
+        keepHandsFree = false
         guard handsFree else { return }
         restoreAudio()
         stems.disarm()
@@ -1074,7 +1201,10 @@ final class Controller {
         }
         if before != phase || changed || wasUnverified != micUnverified || effect != .wait { update() }
         if voice.monitoring { scheduleTick(tag) }
-        else if phase == .idle { onExit?() }
+        else if phase == .idle {
+            rearmHandsFree("Voice off")
+            onExit?()
+        }
     }
 
     private func scheduleTick(_ tag: Int) {

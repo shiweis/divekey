@@ -32,6 +32,15 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var openWindows = Set<NSWindow>()
     var pendingQuit = false
     let prefs = UserDefaults.standard
+    // Each pause ends with its own notification. Hands-free rearms only once
+    // none is left, so it never comes back at the lock screen.
+    private var pauses = Set<String>()
+    private let pauseEvents: [String: (begin: Notification.Name, end: Notification.Name)] = [
+        "sleep": (NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification),
+        "display": (NSWorkspace.screensDidSleepNotification, NSWorkspace.screensDidWakeNotification),
+        "session": (NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification),
+        "lock": (Notification.Name("com.apple.screenIsLocked"), Notification.Name("com.apple.screenIsUnlocked"))
+    ]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let launchedAtLogin = NSAppleEventManager.shared().currentAppleEvent?
@@ -62,6 +71,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         c.cuesEnabled = { [weak self] in self?.ui.sound.state == .on }
         c.sound = { [weak self] name in self?.play(name) ?? 0 }
         c.onExit = { [weak self] in if self?.pendingQuit == true { self?.finishQuit() } }
+        c.handsFreeChoiceChanged = { [weak self] on in self?.prefs.set(on, forKey: "keepHandsFree") }
         c.setup()
         updates.busy = { [weak self] in self?.c.hasSession == true }
         updates.onReminder = { [weak self] version in self?.showUpdateReminder(version) }
@@ -74,17 +84,48 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             chooseShortcuts(preset)
         }
         c.setTest(!prefs.bool(forKey:"live") || !c.trusted)
+        if prefs.bool(forKey: "keepHandsFree") { c.restoreHandsFree() }
         let nc = NSWorkspace.shared.notificationCenter
-        for notification in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification,NSWorkspace.screensDidSleepNotification] {
-            nc.addObserver(self,selector:#selector(suspend),name:notification,object:nil)
+        for (begin, end) in pauseEvents.values {
+            let center = begin.rawValue.hasPrefix("com.apple.") ? DistributedNotificationCenter.default() : nc
+            center.addObserver(self, selector: #selector(pause), name: begin, object: nil)
+            center.addObserver(self, selector: #selector(unpause), name: end, object: nil)
         }
-        DistributedNotificationCenter.default().addObserver(self,selector:#selector(suspend),name:Notification.Name("com.apple.screenIsLocked"),object:nil)
+        nc.addObserver(self, selector: #selector(appLaunched), name: NSWorkspace.didLaunchApplicationNotification, object: nil)
+        pauses = currentPauses()
+        if pauses.isEmpty { c.resume("Launch") } else { c.suspend("Sleeping or locked · AirPods controls off") }
         if !launchedAtLogin {
             present()
             if c.trusted && !panel.isKeyWindow { c.check() }
         }
     }
-    @objc func suspend() { c.lost("Sleeping or locked · AirPods controls off") }
+    @objc func pause(_ note: Notification) {
+        guard let key = pauseEvents.first(where: { $0.value.begin == note.name })?.key else { return }
+        pauses.insert(key)
+        c.suspend("Sleeping or locked · AirPods controls off")
+    }
+    @objc func unpause(_ note: Notification) {
+        guard let key = pauseEvents.first(where: { $0.value.end == note.name })?.key else { return }
+        pauses.remove(key)
+        // Any of these means the system is awake. Also drop a pause whose end
+        // notification never arrived if the session no longer shows it.
+        pauses.remove("sleep")
+        pauses.formIntersection(currentPauses())
+        if pauses.isEmpty { c.resume("Mac in use") }
+    }
+    /// What the login session reports now. It can't show system sleep.
+    private func currentPauses() -> Set<String> {
+        var found = Set<String>()
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        if session?["CGSSessionScreenIsLocked"] as? Bool == true { found.insert("lock") }
+        if session?[kCGSessionOnConsoleKey as String] as? Bool == false { found.insert("session") }
+        if CGDisplayIsAsleep(CGMainDisplayID()) != 0 { found.insert("display") }
+        return found
+    }
+    @objc func appLaunched(_ note: Notification) {
+        let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+        if app?.bundleIdentifier == Sky.bundle { c.retryHandsFree("Skydive opened") }
+    }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {
         present()
         return false
@@ -252,7 +293,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         refresh()
     }
     @objc func toggleExclusive() {
-        if !c.waitingForAirPods && !c.exclusive && !c.testOnly && (Sky.running == nil || c.externalVoice) {
+        if !c.waitingForAirPods && !c.rearmPending && !c.exclusive && !c.testOnly && (Sky.running == nil || c.externalVoice) {
             inspect()
             return
         }
@@ -392,7 +433,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func quitNow() { NSApp.terminate(nil) }
     func finishQuit() { if pendingQuit { pendingQuit = false; NSApp.reply(toApplicationShouldTerminate:true) } }
     func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply {
-        if c.waitingForAirPods { c.lost("Quitting · AirPods return canceled") }
+        if c.waitingForAirPods { c.lost("Quitting · AirPods return canceled", rearm: true) }
         if c.phase == .uncertain {
             let confirm = NSAlert()
             confirm.messageText = "Check the microphone in Skydive first"
