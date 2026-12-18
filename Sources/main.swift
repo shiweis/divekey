@@ -26,6 +26,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var updateReminder: NSTitlebarAccessoryViewController?
     private var previewID = 0
     var measuring = false
+    private var accessWatch = 0
     private var eventsWindow: NSWindow?
     private var eventsView: NSTextView?
     // Track actual closes. Hidden and minimized windows still belong in ⌘Tab.
@@ -175,6 +176,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     func windowDidBecomeKey(_ n:Notification) {
         confirmInUse()
+        refreshLogin()
         refresh()
         if !c.hasSession && c.trusted { c.check() }
     }
@@ -430,17 +432,49 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func inspect() { refresh(); c.check() }
     @objc func test() { c.start("Live check",briefTest:true) }
     @objc func permission() {
+        // The prompt adds DiveKey to the list, but macOS doesn't show it every
+        // time. Open the right page too, so the click always leads somewhere.
         let prompt = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String:true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(prompt)
+        if let page = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(page)
+        }
+        accessWatch += 1
+        watchAccess(accessWatch, left: 120)
         render()
     }
+    /// Notice the grant without a click back into DiveKey. Runs only after
+    /// Enable Accessibility, once a second for two minutes at most.
+    private func watchAccess(_ id: Int, left: Int) {
+        guard id == accessWatch, left > 0 else { return }
+        if c.trusted {
+            refresh()
+            c.check()
+            c.retryHandsFree("Accessibility allowed")
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            self?.watchAccess(id, left: left - 1)
+        }
+    }
     @objc func setLogin() {
+        ui.loginNote.stringValue = ""
         do {
             if ui.login.state == .on { try SMAppService.mainApp.register() }
             else { try SMAppService.mainApp.unregister() }
-            if SMAppService.mainApp.status == .requiresApproval { ui.loginNote.stringValue = "Approve in Login Items." }
+            if SMAppService.mainApp.status == .requiresApproval {
+                ui.loginNote.stringValue = "Allow DiveKey in System Settings → General → Login Items & Extensions."
+                SMAppService.openSystemSettingsLoginItems()
+            }
         } catch { ui.loginNote.stringValue = error.localizedDescription; ui.loginNote.toolTip = error.localizedDescription }
         ui.login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        render()
+    }
+    /// Pick up an approval made in System Settings.
+    private func refreshLogin() {
+        guard SMAppService.mainApp.status == .enabled, ui.login.state == .off else { return }
+        ui.login.state = .on
+        ui.loginNote.stringValue = ""
     }
     @objc func measure() {
         guard !measuring else { return }

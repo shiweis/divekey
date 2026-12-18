@@ -37,7 +37,7 @@ struct PanelStatus {
         } else if !trusted {
             kind = .caution
             title = "Accessibility needed"
-            detail = "Allow DiveKey in System Settings so it can start and stop Skydive voice."
+            detail = "Turn on DiveKey in System Settings → Privacy & Security so it can start and stop Skydive voice."
         } else if c.taskWarning {
             kind = .caution
             title = "Check task"

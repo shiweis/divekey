@@ -71,7 +71,7 @@ final class NodStop {
         guard manager == nil else { return }
         let authorization = CMHeadphoneMotionManager.authorizationStatus()
         guard authorization != .restricted && authorization != .denied else {
-            onStatus?("Double nod unavailable. Check Motion & Fitness permission.")
+            onStatus?("Double nod unavailable. Allow DiveKey in Privacy & Security → Motion & Fitness.")
             return
         }
         let source = CMHeadphoneMotionManager()
