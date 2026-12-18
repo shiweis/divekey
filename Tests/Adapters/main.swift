@@ -268,4 +268,74 @@ test("updates stay off without a valid key, an https feed and signature checks")
     expect(!UpdateFeed.configured(with("SUVerifyUpdateBeforeExtraction", nil)))
 }
 
+// MARK: Skydive's floating panel
+
+func framed(_ rect: CGRect, _ values: [String: Any]) -> FakeNode {
+    var origin = rect.origin, size = rect.size
+    var all = values
+    all[kAXPositionAttribute] = AXValueCreate(.cgPoint, &origin)!
+    all[kAXSizeAttribute] = AXValueCreate(.cgSize, &size)!
+    return FakeNode(all)
+}
+// The launcher window as Skydive 26.1214 lays it out on a 1470 × 956 screen.
+let launcherFrame = CGRect(x: 481, y: 5, width: 509, height: 116)
+let panelFrame = CGRect(x: 615.5, y: 45, width: 240, height: 36)
+func launcher(title: String = SkydivePanel.windowTitle, panel: CGRect = panelFrame) -> FakeNode {
+    let composer = framed(panel, [kAXRoleAttribute: kAXGroupRole, kAXChildrenAttribute: [
+        FakeNode([kAXRoleAttribute: kAXStaticTextRole]), FakeNode([kAXRoleAttribute: kAXScrollAreaRole]),
+        FakeNode([kAXRoleAttribute: kAXButtonRole])]])
+    let glow = framed(CGRect(x: 581.5, y: 11, width: 308, height: 104), [kAXRoleAttribute: kAXGroupRole])
+    let host = framed(launcherFrame, [kAXRoleAttribute: kAXGroupRole, kAXChildrenAttribute: [glow, composer]])
+    return framed(launcherFrame, [kAXRoleAttribute: kAXWindowRole, kAXTitleAttribute: title, kAXChildrenAttribute: [host]])
+}
+
+test("the panel is the group that holds Skydive's buttons, not the larger window") {
+    let backdrop = framed(CGRect(x: 537, y: 0, width: 397, height: 169), [
+        kAXRoleAttribute: kAXWindowRole, kAXTitleAttribute: "Skydive composer backdrop",
+        kAXChildrenAttribute: [group([FakeNode([kAXRoleAttribute: kAXButtonRole])])]])
+    let found = SkydivePanel.panel(in: app([backdrop, launcher()]))
+    expect(found?.window == launcherFrame && found?.panel == panelFrame)
+}
+
+test("no launcher window, or one without buttons, means no panel") {
+    expect(SkydivePanel.panel(in: app([launcher(title: "Settings")])) == nil)
+    let empty = framed(launcherFrame, [kAXRoleAttribute: kAXWindowRole, kAXTitleAttribute: SkydivePanel.windowTitle,
+                                       kAXChildrenAttribute: [group([text("Ask Skydive")])]])
+    expect(SkydivePanel.panel(in: app([empty])) == nil)
+    expect(SkydivePanel.panel(in: FakeNode(failing: [kAXWindowsAttribute])) == nil)
+}
+
+test("a group outside its window or without a frame is not the panel") {
+    expect(SkydivePanel.panel(in: app([launcher(panel: CGRect(x: 2000, y: 45, width: 240, height: 36))])) == nil)
+    expect(SkydivePanel.panel(in: app([launcher(panel: CGRect(x: 615, y: 45, width: 0, height: 36))])) == nil)
+}
+
+test("the launcher window is matched to the on-screen window with the same bounds") {
+    func info(_ id: Int, pid: Int32, _ rect: CGRect, layer: Int = 104) -> [String: Any] {
+        // The window server returns numbers as NSNumber.
+        [kCGWindowNumber as String: NSNumber(value: id), kCGWindowOwnerPID as String: NSNumber(value: pid),
+         kCGWindowLayer as String: NSNumber(value: layer), kCGWindowIsOnscreen as String: NSNumber(value: true),
+         kCGWindowAlpha as String: NSNumber(value: 1.0), kCGWindowBounds as String: rect.dictionaryRepresentation]
+    }
+    let windows = [info(7, pid: 42, CGRect(x: 0, y: 0, width: 1470, height: 956), layer: 102),
+                   info(8, pid: 99, launcherFrame), info(9, pid: 42, launcherFrame)]
+    let match = SkydivePanel.match(launcherFrame, pid: 42, in: windows)
+    expect(match?.id == 9 && match?.layer == 104)
+    expect(SkydivePanel.match(panelFrame, pid: 42, in: windows) == nil)
+}
+
+test("the badge sits beside the panel's right end, centered, in AppKit coordinates") {
+    let screen = CGRect(x: 0, y: 0, width: 1470, height: 956)
+    let frame = SkydivePanel.badgeFrame(beside: panelFrame, primaryHeight: 956, screens: [screen])
+    // The panel spans y 875…911 from the bottom, so its middle is 893.
+    expect(frame == CGRect(x: 862, y: 879, width: 28, height: 28))
+}
+
+test("the badge moves to the left end when the right side is off screen") {
+    let screen = CGRect(x: 0, y: 0, width: 1470, height: 956)
+    let edge = CGRect(x: 1220, y: 45, width: 240, height: 36)
+    let frame = SkydivePanel.badgeFrame(beside: edge, primaryHeight: 956, screens: [screen])
+    expect(frame.maxX == 1214 && frame.minY == 879)
+}
+
 print("Passed \(passed) Skydive, AirPods and update adapter tests.")

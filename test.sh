@@ -10,7 +10,7 @@ swiftc "${flags[@]}" Sources/Voice.swift Sources/Cues.swift Sources/StemRouter.s
 "$tmp/test-voice"
 swiftc "${flags[@]}" Sources/{Voice,StemRouter,SingleSqueeze,AudioDucking,MacMicrophone,VoiceInput,CallAudioCue,AirPodsReturn,AirPodsOffer,Controller,PanelStatus}.swift Tests/Controller/main.swift -o "$tmp/test-controller"
 "$tmp/test-controller"
-swiftc "${flags[@]}" Sources/{Skydive,Voice,StemInput,StemRouter,SingleSqueeze,BluetoothEventMonitor,AutoReclaim,AirPodsReturn,UpdateFeed,AirPodsPrompt}.swift Tests/Adapters/main.swift -o "$tmp/test-adapters"
+swiftc "${flags[@]}" Sources/{Skydive,SkydivePanel,Voice,StemInput,StemRouter,SingleSqueeze,BluetoothEventMonitor,AutoReclaim,AirPodsReturn,UpdateFeed,AirPodsPrompt}.swift Tests/Adapters/main.swift -o "$tmp/test-adapters"
 "$tmp/test-adapters"
 swiftc "${flags[@]}" Sources/NodStop.swift Tests/Motion/main.swift -o "$tmp/test-nods"
 "$tmp/test-nods"

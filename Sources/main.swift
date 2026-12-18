@@ -25,6 +25,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let updates = Updates()
     private let prompt = AirPodsPrompt()
     private var connections: AirPodsConnections?
+    let floating = FloatingStatus()
     private var updateReminder: NSTitlebarAccessoryViewController?
     private var previewID = 0
     var measuring = false
@@ -57,7 +58,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.delegate = self
         panel.contentView = ui
         // Defaults for a first launch. Saved choices always win.
-        prefs.register(defaults: ["lowerAudio": true, "resumeOnReturn": true, "askOnConnect": true,
+        prefs.register(defaults: ["lowerAudio": true, "resumeOnReturn": true, "askOnConnect": true, "floatingStatus": true,
                                   "dimmingStrength": DimmingStrength.medium.rawValue])
         prefs.removeObject(forKey: "live") // Dry run is never remembered.
         let mode = StemMode(rawValue: prefs.string(forKey: "stemMode") ?? "") ?? .separate
@@ -73,6 +74,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ui.configure(self)
         ui.sound.state = prefs.bool(forKey: "silent") ? .off : .on
         ui.login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        ui.floating.state = prefs.bool(forKey: "floatingStatus") ? .on : .off
+        floating.onClick = { [weak self] in self?.present() }
+        floating.enabled = ui.floating.state == .on
         panel.center()
         c.update = { [weak self] in self?.render(); self?.reviewPrompt() }
         c.eventsChanged = { [weak self] in self?.refreshEvents() }
@@ -173,9 +177,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         c.record("AirPods connected · Asked about AirPods controls")
         prompt.show(below: promptAnchor) { [weak self] answer in self?.answerPrompt(answer) }
     }
-    /// Where the prompt appears: under the menu bar icon while it's visible,
-    /// otherwise in the top right corner.
-    private var promptAnchor: NSRect? { AirPodsPrompt.visibleFrame(of: item) }
+    /// Where the prompt appears: under the status badge beside Skydive's
+    /// panel while it's shown, else under the menu bar icon while it's
+    /// visible, otherwise in the top right corner.
+    private var promptAnchor: NSRect? { floating.visibleFrame ?? AirPodsPrompt.visibleFrame(of: item) }
     private func answerPrompt(_ answer: AirPodsPrompt.Answer) {
         switch answer {
         case .turnOn:
@@ -307,6 +312,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func render() {
         guard panel.contentView === ui else { return }
         ui.render(c, item: item)
+        if let badge = ui.badge { floating.show(badge) }
     }
     @objc func setPractice() {
         c.setTest(ui.dry.state == .on)
@@ -333,6 +339,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         prefs.set(c.stemMode.rawValue,forKey:"stemMode")
     }
     @objc func sounds() { prefs.set(ui.sound.state == .off,forKey:"silent"); render() }
+    @objc func setFloatingStatus() {
+        prefs.set(ui.floating.state == .on, forKey: "floatingStatus")
+        floating.enabled = ui.floating.state == .on
+    }
     @objc func setTaskLimit() {
         c.taskLimit.enabled = ui.taskLimit.state == .on
         c.taskLimit.save(to: prefs)

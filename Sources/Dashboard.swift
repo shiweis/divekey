@@ -32,7 +32,7 @@ final class Dashboard: NSView {
 
     // Settings
     private static let field = inner - 100
-    private(set) var lowerAudio, macMicrophone, resumeOnReturn, askOnConnect, sound, login, taskLimit: NSButton!
+    private(set) var lowerAudio, macMicrophone, resumeOnReturn, askOnConnect, sound, login, taskLimit, floating: NSButton!
     let dimmingStrength = NSSegmentedControl(labels: DimmingStrength.allCases.map { $0.title },
                                              trackingMode: .selectOne, target: nil, action: nil)
     private let micHint = Dashboard.text("", .caption, width: field - 20, lines: 3)
@@ -45,6 +45,8 @@ final class Dashboard: NSView {
     private let taskUnits = Dashboard.text("min", .body)
     private let taskHint = Dashboard.text("", .caption, width: field - 20, lines: 2)
     let loginNote = Dashboard.text("", .caption, width: field - 20, lines: 2)
+    /// The status as the floating badge beside Skydive's panel shows it.
+    private(set) var badge: FloatingStatus.Look?
 
     // Diagnostics
     private static let value = inner - 110
@@ -115,7 +117,7 @@ final class Dashboard: NSView {
         resumeOnReturn = check("Turn controls back on when AirPods return", #selector(App.setResumeOnReturn))
         resumeOnReturn.toolTip = "Works when the same AirPods are the Mac’s sound output again. Locking or sleeping the Mac ends the wait."
         askOnConnect = check("Ask to turn on controls when AirPods connect", #selector(App.setAskOnConnect))
-        askOnConnect.toolTip = "Shows a small prompt under the menu bar icon, or in the top right corner when the icon is hidden. DiveKey never turns them on without asking."
+        askOnConnect.toolTip = "Shows a small prompt under DiveKey’s status beside Skydive’s panel or under the menu bar icon, or in the top right corner when neither is shown. DiveKey never turns them on without asking."
         sound = check("Play sounds", #selector(App.sounds))
         preview = push("Preview", #selector(App.preview))
         preview.toolTip = "Plays the tap, the rising and falling chimes and the one-minute beep."
@@ -139,6 +141,7 @@ final class Dashboard: NSView {
         taskStepper.target = app
         taskStepper.action = #selector(App.stepTaskMinutes)
         login = check("Open DiveKey at login", #selector(App.setLogin))
+        floating = check("Show status beside Skydive’s panel", #selector(App.setFloatingStatus))
         func key(_ text: String) -> NSTextField { Self.text(text, .body) }
         let settings = NSGridView(views: [
             [key("Audio:"), Self.column([lowerAudio, Self.indent(dimmingStrength)], spacing: 6)],
@@ -151,7 +154,9 @@ final class Dashboard: NSView {
             [key("Shortcuts:"), Self.column([presets, shortcutHelp], spacing: 4)],
             [key("Task limit:"), Self.column([Self.row([taskLimit, taskMinutes, taskStepper, taskUnits], spacing: 4),
                                               Self.indent(taskHint)], spacing: 2)],
-            [key("General:"), Self.column([login, Self.indent(loginNote)], spacing: 2)]
+            [key("General:"), Self.column([login, Self.indent(loginNote), floating, Self.indent(Self.text(
+                "A small D next to Skydive’s floating panel, for when the menu bar icon is hidden. Click it to open DiveKey.",
+                .caption, width: Self.field - 20, lines: 2))], spacing: 2)]
         ])
         settings.column(at: 0).xPlacement = .trailing
         settings.column(at: 0).width = 92
@@ -279,7 +284,7 @@ final class Dashboard: NSView {
         renderControls(c, trusted: trusted)
         renderSettings(c, busy: busy)
         renderDiagnostics(c, trusted: trusted, busy: busy, waiting: waiting)
-        drawStatus(status, item: item, armed: c.stems.isArmed)
+        drawStatus(status, item: item, armed: c.stems.isArmed, paused: c.waitingForAirPods || c.rearmPending)
         fitWindow()
     }
 
@@ -422,7 +427,7 @@ final class Dashboard: NSView {
         nod.state = c.motion ? .on : .off
     }
 
-    private func drawStatus(_ status: PanelStatus, item: NSStatusItem, armed: Bool) {
+    private func drawStatus(_ status: PanelStatus, item: NSStatusItem, armed: Bool, paused: Bool) {
         // The menu bar keeps the plain D mark in calm states. Color means
         // Skydive is listening (red) or something needs a look (orange, red).
         let symbol: String?
@@ -451,6 +456,11 @@ final class Dashboard: NSView {
         let summary = "DiveKey · \(status.title) · " + (warning ? status.detail : "AirPods controls " + airPodsState.stringValue.lowercased())
         item.button?.toolTip = summary
         item.button?.setAccessibilityLabel(summary)
+        // The badge sits on a dark circle and is too small for shape alone, so
+        // calm states get a color too: green on, yellow paused, gray off.
+        let calm: NSColor = armed ? .systemGreen : (paused ? .systemYellow : .white.withAlphaComponent(0.7))
+        badge = FloatingStatus.Look(symbol: symbol, filled: filled, tint: status.kind == .idle ? calm : tint,
+                                    summary: summary)
     }
 
     // MARK: Layout helpers
