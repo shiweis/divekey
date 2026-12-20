@@ -260,6 +260,33 @@ enum Sky {
     }
 }
 
+/// The app in front and its microphone, as the dictation tests set them.
+enum ActiveApp {
+    struct Front: Equatable {
+        let pid: pid_t
+        let bundle: String?
+    }
+    static var front: Front?
+    static var mic: Bool? = false
+    static var running = true
+    static var pressWorks = true
+    static var presses = [String]()
+    static func reset() {
+        front = nil
+        mic = false
+        running = true
+        pressWorks = true
+        presses = []
+    }
+    static func isRunning(_ pid: pid_t) -> Bool { running }
+    static func recording(_ app: DictationApp) -> Bool? { mic }
+    static func press(_ app: DictationApp, pid: pid_t) -> Bool {
+        guard pressWorks else { return false }
+        presses.append("\(app.label) \(pid)")
+        return true
+    }
+}
+
 func expect(_ result: Bool, line: Int = #line) {
     if !result { fatalError("Controller regression at line \(line)") }
 }
@@ -2377,3 +2404,191 @@ for failure in [false, true] {
     expect(levels == final)
     print("PASS audio · no delayed updates after fade interruption, injected failure \(failure)")
 }
+
+// MARK: Dictation in the app in front
+
+let claudeFront = ActiveApp.Front(pid: 42, bundle: "com.anthropic.claudefordesktop")
+let chatGPTFront = ActiveApp.Front(pid: 43, bundle: "com.openai.codex")
+
+ActiveApp.reset()
+scenario("a squeeze in Claude toggles its dictation and leaves Skydive alone", mode: .toggle) { c in
+    var sounds = [String]()
+    c.sound = { sounds.append($0); return 0.1 }
+    c.squeezeTarget = .activeApp
+    ActiveApp.front = claudeFront
+    let original = c.stems.controls
+    c.stems.deliver(.pause) // Ear removal without a Bluetooth squeeze.
+    DispatchQueue.advance(0.6)
+    expect(!c.dictating && ActiveApp.presses.isEmpty)
+    c.stems.squeezePress()
+    DispatchQueue.advance(0.1)
+    expect(c.dictating && !c.hasSession && Sky.presses.isEmpty)
+    expect(ActiveApp.presses == ["⌘D 42"] && sounds == ["Accepted"])
+    expect(panel(c).kind == .working && original?.consumes(.next) == true)
+    ActiveApp.mic = true
+    DispatchQueue.advance(0.5)
+    expect(sounds == ["Accepted", "Tink"] && panel(c).kind == .listening && panel(c).title == "Dictating in Claude")
+    expect(BluetoothMute.press != nil && AccessoryMute.shared.press != nil && !c.nod.active)
+    // Switching apps doesn't move the stop: it goes to the app that dictates.
+    ActiveApp.front = chatGPTFront
+    DispatchQueue.advance(3)
+    expect(c.dictating && ActiveApp.presses.count == 1)
+    c.stems.squeezePress()
+    DispatchQueue.advance(0.1)
+    expect(!c.dictating && ActiveApp.presses == ["⌘D 42", "⌘D 42"] && sounds.last == "Pop")
+    expect(BluetoothMute.press == nil && AccessoryMute.shared.press == nil)
+    ActiveApp.mic = false
+    c.stems.squeezePress() // Within a second of the stop.
+    DispatchQueue.advance(2)
+    expect(ActiveApp.presses.count == 2 && Sky.presses.isEmpty && !c.hasSession)
+    expect(c.handsFree && c.stems.controls === original)
+    c.toggleExclusive()
+}
+
+ActiveApp.reset()
+scenario("dictation stopped in the app, by a mute press or by Stop Voice keeps the controls on") { c in
+    var sounds = [String]()
+    c.sound = { sounds.append($0); return 0.1 }
+    c.squeezeTarget = .activeApp
+    ActiveApp.front = chatGPTFront
+    let original = c.stems.controls
+    func dictate() {
+        let before = ActiveApp.presses.count
+        c.stems.deliver(.next)
+        DispatchQueue.advance(0.1)
+        expect(c.dictating && ActiveApp.presses.count == before + 1 && ActiveApp.presses.last == "⇧⌘D 43")
+        expect(original?.consumes(.pause) == true)
+        ActiveApp.mic = true
+        DispatchQueue.advance(0.3)
+        expect(sounds.last == "Tink")
+    }
+    dictate()
+    // Its own button or time limit: two quiet readings end it without a press.
+    ActiveApp.mic = false
+    DispatchQueue.advance(1.5)
+    expect(c.dictating)
+    DispatchQueue.advance(1)
+    expect(!c.dictating && ActiveApp.presses.count == 1 && sounds.last == "Pop")
+    expect(original?.consumes(.pause) == false)
+    DispatchQueue.advance(1)
+    dictate()
+    BluetoothMute.press?()
+    DispatchQueue.advance(0.1)
+    expect(!c.dictating && ActiveApp.presses.count == 3 && sounds.last == "Pop")
+    ActiveApp.mic = false
+    DispatchQueue.advance(1)
+    dictate()
+    c.stop("Button", force: true)
+    DispatchQueue.advance(0.1)
+    expect(!c.dictating && ActiveApp.presses.count == 5 && c.handsFree && c.stems.controls === original)
+    expect(Sky.presses.isEmpty && !c.hasSession)
+    c.toggleExclusive()
+}
+
+for (target, front) in [(SqueezeTarget.activeApp, ActiveApp.Front(pid: 7, bundle: "com.apple.Terminal")),
+                        (SqueezeTarget.skydive, claudeFront)] {
+    ActiveApp.reset()
+    scenario("\(target.title) with \(front.bundle ?? "") in front starts Skydive", dimCycles: 1) { c in
+        c.squeezeTarget = target
+        ActiveApp.front = front
+        startListening(c)
+        expect(!c.dictating)
+        c.stems.deliver(.pause)
+        expectStopped(c)
+        expect(ActiveApp.presses.isEmpty)
+        c.toggleExclusive()
+    }
+}
+
+ActiveApp.reset()
+scenario("a dry run never presses an app's shortcut", mode: .toggle, dimCycles: 1) { c in
+    c.squeezeTarget = .activeApp
+    ActiveApp.front = claudeFront
+    c.toggleExclusive()
+    c.setTest(true)
+    c.toggleExclusive()
+    DispatchQueue.advance(1.1)
+    c.stems.squeezePress()
+    DispatchQueue.advance(1)
+    expect(c.hasSession && !c.dictating)
+    c.stems.squeezePress()
+    DispatchQueue.advance(3)
+    expect(!c.hasSession && ActiveApp.presses.isEmpty && Sky.presses.isEmpty)
+    c.toggleExclusive()
+}
+
+ActiveApp.reset()
+scenario("unconfirmed and late dictation starts") { c in
+    var sounds = [String]()
+    c.sound = { sounds.append($0); return 0.1 }
+    c.squeezeTarget = .activeApp
+    ActiveApp.front = claudeFront
+    // The app never opens the microphone: no second press, and a warning.
+    c.stems.deliver(.next)
+    DispatchQueue.advance(4.5)
+    expect(c.dictating && ActiveApp.presses.count == 1)
+    DispatchQueue.advance(1)
+    expect(!c.dictating && ActiveApp.presses.count == 1 && sounds.last == "Basso" && c.state == "Check Claude")
+    // A quick stop before the microphone opens presses nothing, then stops a late start once.
+    DispatchQueue.advance(1)
+    c.stems.deliver(.next)
+    DispatchQueue.advance(0.5)
+    c.stems.deliver(.pause)
+    DispatchQueue.advance(0.5)
+    expect(!c.dictating && ActiveApp.presses.count == 2)
+    ActiveApp.mic = true
+    DispatchQueue.advance(0.5)
+    expect(ActiveApp.presses.count == 3)
+    ActiveApp.mic = false
+    DispatchQueue.advance(5)
+    expect(ActiveApp.presses.count == 3 && !c.dictating)
+    c.toggleExclusive()
+}
+
+ActiveApp.reset()
+scenario("a squeeze while the app already dictates stops it") { c in
+    var sounds = [String]()
+    c.sound = { sounds.append($0); return 0.1 }
+    c.squeezeTarget = .activeApp
+    ActiveApp.front = claudeFront
+    ActiveApp.mic = true
+    c.stems.deliver(.next)
+    DispatchQueue.advance(0.5)
+    expect(!c.dictating && ActiveApp.presses == ["⌘D 42"] && !sounds.contains("Tink") && sounds.last == "Pop")
+    c.toggleExclusive()
+}
+
+for quits in [false, true] {
+    ActiveApp.reset()
+    scenario(quits ? "the app quitting ends dictation" : "losing the controls stops dictation") { c in
+        c.squeezeTarget = .activeApp
+        ActiveApp.front = claudeFront
+        c.stems.deliver(.next)
+        DispatchQueue.advance(0.1)
+        ActiveApp.mic = true
+        DispatchQueue.advance(0.5)
+        expect(panel(c).kind == .listening)
+        if quits {
+            ActiveApp.running = false
+            DispatchQueue.advance(1.1)
+            expect(!c.dictating && ActiveApp.presses.count == 1 && c.handsFree)
+            c.toggleExclusive()
+        } else {
+            c.toggleExclusive()
+            DispatchQueue.advance(0.1)
+            expect(!c.dictating && ActiveApp.presses.count == 2)
+        }
+    }
+}
+
+ActiveApp.reset()
+scenario("a failed press warns and ends dictation") { c in
+    c.squeezeTarget = .activeApp
+    ActiveApp.front = claudeFront
+    ActiveApp.pressWorks = false
+    c.stems.deliver(.next)
+    DispatchQueue.advance(0.5)
+    expect(!c.dictating && ActiveApp.presses.isEmpty && c.state == "Check Claude")
+    c.toggleExclusive()
+}
+ActiveApp.reset()

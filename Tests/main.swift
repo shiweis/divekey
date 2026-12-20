@@ -986,4 +986,53 @@ test("failed dimming never raises audio and a failed release can be retried") {
     expect(audio.lower(on: 23) == nil && audio.restore() != nil)
     expect(outputs == [12, 16, 16, 16] && results.isEmpty)
 }
+test("a squeeze starts Skydive unless dictation in the app in front was chosen") {
+    expect(SqueezeTarget.standard == .skydive && SqueezeTarget.allCases.first == .skydive)
+    expect(SqueezeTarget.saved(nil) == .skydive && SqueezeTarget.saved("dictation") == .skydive)
+    expect(SqueezeTarget.saved("activeApp") == .activeApp && SqueezeTarget.saved("skydive") == .skydive)
+}
+test("only Claude and ChatGPT get their default dictation shortcuts") {
+    expect(DictationApp.matching("com.anthropic.claudefordesktop") == .claude)
+    expect(DictationApp.matching("com.openai.codex") == .chatGPT)
+    for other in [nil, "", "com.openai.sky.dive", "com.anthropic.claudefordesktop.helper", "com.apple.Terminal"] {
+        expect(DictationApp.matching(other) == nil)
+    }
+    expect(DictationApp.claude.key == 0x02 && DictationApp.claude.modifiers == .command)
+    expect(DictationApp.chatGPT.key == 0x02 && DictationApp.chatGPT.modifiers == [.shift, .command])
+}
+test("an app records when it or one of its helpers uses the microphone") {
+    let claude = DictationApp.claude
+    expect(claude.recording([]) == false)
+    expect(claude.recording([("com.anthropic.claudefordesktopx", true), ("com.openai.codex", true)]) == false)
+    expect(claude.recording([("com.anthropic.claudefordesktop", false),
+                             ("com.anthropic.claudefordesktop.helper", true)]) == true)
+    expect(claude.recording([("com.anthropic.claudefordesktop.helper", nil),
+                             ("com.anthropic.claudefordesktop", false)]) == nil)
+    expect(claude.recording([("com.anthropic.claudefordesktop.helper", nil),
+                             ("com.anthropic.claudefordesktop", true)]) == true)
+}
+test("dictation is confirmed by the microphone and ends when the app stops it") {
+    var session = DictationSession(app: .claude, pid: 4, started: 10)
+    expect(session.observe(false, at: 10.25) == .none && session.observe(nil, at: 11) == .none)
+    expect(session.observe(true, at: 11.5) == .confirmed && session.heard)
+    expect(session.observe(true, at: 12.5) == .none)
+    // Two quiet samples in a row end it. An unreadable one between them doesn't reset the count.
+    expect(session.observe(false, at: 13.5) == .none && session.observe(true, at: 14.5) == .none)
+    expect(session.observe(false, at: 15.5) == .none && session.observe(nil, at: 16.5) == .none)
+    expect(session.observe(false, at: 17.5) == .endedInApp)
+}
+test("a start the microphone never confirms ends without another press") {
+    var session = DictationSession(app: .chatGPT, pid: 4, started: 10)
+    expect(session.observe(nil, at: 14.9) == .none)
+    expect(session.observe(false, at: 15) == .unconfirmed && !session.heard)
+}
+test("a stop presses the toggle unless the app is quiet") {
+    expect(DictationSession.shouldPress(recording: true) && DictationSession.shouldPress(recording: nil))
+    expect(!DictationSession.shouldPress(recording: false))
+    var session = DictationSession(app: .claude, pid: 4, started: 0)
+    // Quiet before confirmation: the app may still open the microphone late.
+    expect(session.watchesLateStart(recording: false) && !session.watchesLateStart(recording: nil))
+    _ = session.observe(true, at: 1)
+    expect(!session.watchesLateStart(recording: false))
+}
 print("\(passed) tests passed")
