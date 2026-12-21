@@ -63,6 +63,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
                                   "stemMode": StemMode.standard.rawValue])
         prefs.removeObject(forKey: "live") // Dry run is never remembered.
         c.setStemMode(StemMode.saved(prefs.string(forKey: "stemMode")))
+        c.squeezeTarget = SqueezeTarget.saved(prefs.string(forKey: "squeezeTarget"))
         c.resumeOnReturn = prefs.bool(forKey: "resumeOnReturn")
         c.askOnConnect = prefs.bool(forKey: "askOnConnect")
         c.lowerAudio = prefs.bool(forKey: "lowerAudio")
@@ -338,6 +339,14 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard !c.hasSession, StemMode.allCases.indices.contains(index) else { render(); return }
         c.setStemMode(StemMode.allCases[index])
         prefs.set(c.stemMode.rawValue,forKey:"stemMode")
+    }
+    @objc func setSqueezeTarget() {
+        let index = ui.targets.indexOfSelectedItem
+        guard SqueezeTarget.allCases.indices.contains(index) else { render(); return }
+        c.squeezeTarget = SqueezeTarget.allCases[index]
+        prefs.set(c.squeezeTarget.rawValue, forKey: "squeezeTarget")
+        c.record("Squeeze starts · " + c.squeezeTarget.title)
+        render()
     }
     @objc func sounds() { prefs.set(ui.sound.state == .off,forKey:"silent"); render() }
     @objc func setFloatingStatus() {

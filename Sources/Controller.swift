@@ -53,6 +53,12 @@ final class Controller {
     var motion = false
     private(set) var stemMode: StemMode = .standard
     private var stemRouter = StemRouter()
+    /// What a squeeze starts. Buttons and keyboard shortcuts always use Skydive.
+    var squeezeTarget: SqueezeTarget = .standard
+    /// Dictation that a squeeze started in the app in front.
+    private(set) var dictation: DictationSession?
+    var dictating: Bool { dictation != nil }
+    private var dictationTag = 0
     private var pendingReturn: AirPodsReturn?
     var waitingForAirPods: Bool { pendingReturn != nil }
     var resumeOnReturn = false {
@@ -361,6 +367,7 @@ final class Controller {
         pendingReturn = nil
         if !rearm { keepHandsFree = false }
         trace(why)
+        if dictating { stopDictation("Safety stop") }
         armIssue = issue ? why : nil
         stems.disarm()
         route()
@@ -400,7 +407,7 @@ final class Controller {
         }
         // Don't commit a start's debounce until Bluetooth confirms the squeeze.
         var next = stemRouter
-        let result = next.handle(command, mode: stemMode, busy: hasSession, received: received, now: now)
+        let result = next.handle(command, mode: stemMode, busy: hasSession || dictating, received: received, now: now)
         if result == .start && stemMode == .toggle {
             guard let filter = stems.squeeze else {
                 trace("Media \(command.rawValue) → ignored · Bluetooth detection unavailable")
@@ -412,20 +419,205 @@ final class Controller {
                     self.trace("Media \(command.rawValue) → ignored · No matching Bluetooth squeeze")
                     return
                 }
-                guard !self.hasSession, self.stemMode == .toggle, received >= self.controlsChangedAt,
+                guard !self.hasSession, !self.dictating, self.stemMode == .toggle, received >= self.controlsChangedAt,
                       self.stems.armedOutput != nil else { return }
                 self.stemRouter = next
                 self.trace("Media \(command.rawValue) → start · Bluetooth squeeze matched")
-                self.start(command.rawValue, command: command)
+                self.squeezeStart(command)
             }
             return
         }
         stemRouter = next
         trace("Media \(command.rawValue) → \(result)")
         switch result {
-        case .start: start(command.rawValue, command: command)
-        case .stop: stop(command.rawValue)
+        case .start: squeezeStart(command)
+        case .stop: if dictating { stopDictation(command.rawValue) } else { stop(command.rawValue) }
         case .ignore: break
+        }
+    }
+
+    // MARK: Dictation in the app in front
+
+    /// A squeeze goes to the app in front when the person chose that and the
+    /// app has its own dictation shortcut. A dry run never presses keys.
+    private func squeezeStart(_ command: StemCommand) {
+        if squeezeTarget == .activeApp, !testOnly,
+           stems.controls?.permitsStart(practice: testOnly, command: command, brief: false) != false,
+           let front = ActiveApp.front, let app = DictationApp.matching(front.bundle) {
+            startDictation(app, pid: front.pid, via: command.rawValue)
+        } else {
+            start(command.rawValue, command: command)
+        }
+    }
+
+    private func startDictation(_ app: DictationApp, pid: pid_t, via: String) {
+        guard !hasSession, !dictating, !waitingForAirPods else { return }
+        stems.squeeze?.cancel()
+        guard trusted else {
+            state = "Accessibility needed"
+            info = "Enable DiveKey in System Settings so it can press \(app.label) in \(app.name)."
+            _ = sound("Basso"); show(); update(); return
+        }
+        dictationTag += 1
+        let tag = dictationTag
+        dictation = DictationSession(app: app, pid: pid, started: now)
+        stems.controls?.setBusy(true)
+        trace("\(app.name) dictation start · \(via)")
+        if sound("Accepted") > 0 { trace("Squeeze cue · starting \(app.name) dictation") }
+        action = "\(via) · \(app.name) dictation"
+        state = "Starting dictation…"
+        info = "Wait for the rising chime before speaking."
+        update()
+        // The shortcut is a toggle. Pressed while the app records, it stops.
+        readDictation(app, pid: pid) { [weak self] recording, running in
+            guard let self, self.dictationTag == tag, self.dictating else { return }
+            guard running else {
+                self.endDictation("\(app.name) closed", cue: "Basso", info: "Nothing was pressed.")
+                return
+            }
+            if recording == true {
+                self.trace("\(app.name) already dictating · this squeeze stops it")
+                self.stopDictation(via)
+                return
+            }
+            guard ActiveApp.press(app, pid: pid) else {
+                self.endDictation("Check \(app.name)", cue: "Basso",
+                                  info: "DiveKey couldn’t press \(app.label) in \(app.name).")
+                return
+            }
+            self.trace("\(app.name) · pressed \(app.label)")
+            self.watchDictation(tag, after: 0.25)
+        }
+    }
+
+    /// Core Audio reads run on the worker queue, like the Skydive checks.
+    private func readDictation(_ app: DictationApp, pid: pid_t, _ done: @escaping (Bool?, Bool) -> Void) {
+        worker.async {
+            let recording = ActiveApp.recording(app)
+            let running = ActiveApp.isRunning(pid)
+            DispatchQueue.main.async { done(recording, running) }
+        }
+    }
+
+    private func watchDictation(_ tag: Int, after delay: Double) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, self.dictationTag == tag, let session = self.dictation else { return }
+            self.readDictation(session.app, pid: session.pid) { [weak self] recording, running in
+                guard let self, self.dictationTag == tag, var session = self.dictation else { return }
+                let name = session.app.name
+                guard running else {
+                    self.endDictation("\(name) closed", cue: "Pop", info: "Dictation ended with the app.")
+                    return
+                }
+                switch session.observe(recording, at: self.now) {
+                case .confirmed:
+                    self.dictation = session
+                    self.trace("\(name) dictation · microphone on")
+                    self.state = "Dictating in \(name)"
+                    self.info = "Squeeze once to stop. The text goes into \(name)’s message box."
+                    if self.sound("Tink") > 0 { self.trace("Start cue · \(name) microphone on") }
+                    self.observeDictationStops(tag)
+                    self.update()
+                case .endedInApp:
+                    self.endDictation("Dictation off", cue: "Pop", info: "Dictation stopped in \(name).")
+                    return
+                case .unconfirmed:
+                    self.endDictation("Check \(name)", cue: "Basso",
+                        info: "\(name) didn’t start dictation. Click in its message box, then squeeze again.")
+                    return
+                case .none:
+                    self.dictation = session
+                }
+                self.watchDictation(tag, after: session.heard ? 1 : 0.25)
+            }
+        }
+    }
+
+    /// AirPods that record switch to call audio, where a squeeze arrives as a
+    /// mute press instead of a media command. Either one stops dictation.
+    private func observeDictationStops(_ tag: Int) {
+        guard stems.isArmed, !hasSession else { return }
+        AccessoryMute.shared.listen { [weak self] in
+            guard let self, self.dictationTag == tag, self.dictating else { return }
+            self.stopDictation("Accessory mute")
+        }
+        guard bluetoothStop else { return }
+        bluetooth.listen(onPress: { [weak self] in
+            guard let self, self.dictationTag == tag, self.dictating else { return }
+            self.stopDictation("Bluetooth mute")
+        }, unavailable: { [weak self] in
+            guard let self, self.dictationTag == tag, self.dictating else { return }
+            self.trace("Bluetooth mute stream unavailable")
+        })
+    }
+
+    /// Forget the dictation. Only `stopDictation` presses the shortcut.
+    private func closeDictation() -> DictationSession? {
+        guard let session = dictation else { return nil }
+        dictation = nil
+        dictationTag += 1
+        stems.squeeze?.cancel()
+        if !hasSession { cancelObservers() }
+        stems.controls?.setBusy(hasSession)
+        stemRouter.blockRestarts(at: now)
+        return session
+    }
+
+    private func endDictation(_ title: String, cue: String, info: String) {
+        guard let session = closeDictation() else { return }
+        trace("\(session.app.name) dictation ended · \(info)")
+        state = title
+        self.info = info
+        _ = sound(cue)
+        update()
+    }
+
+    private func stopDictation(_ via: String) {
+        guard let session = closeDictation() else { return }
+        let tag = dictationTag
+        let app = session.app
+        trace("\(app.name) dictation stop · \(via)")
+        state = "Dictation off"
+        info = "Stopped in \(app.name). Squeeze again to dictate."
+        _ = sound("Pop")
+        update()
+        readDictation(app, pid: session.pid) { [weak self] recording, running in
+            guard let self else { return }
+            guard running else { self.trace("\(app.name) closed · nothing pressed"); return }
+            if DictationSession.shouldPress(recording: recording) {
+                self.pressStop(app, pid: session.pid, "")
+            } else if session.watchesLateStart(recording: recording) {
+                self.trace("\(app.name) microphone not on yet · watching for a late start")
+                self.watchLateStart(session, tag: tag)
+            } else {
+                self.trace("\(app.name) already stopped · nothing pressed")
+            }
+        }
+    }
+
+    private func pressStop(_ app: DictationApp, pid: pid_t, _ note: String) {
+        if ActiveApp.press(app, pid: pid) {
+            trace("\(app.name) · pressed \(app.label) to stop" + note)
+            return
+        }
+        trace("\(app.name) · couldn’t press \(app.label)")
+        state = "Check \(app.name)"
+        info = "DiveKey couldn’t press \(app.label). Stop dictation in \(app.name)."
+        _ = sound("Basso")
+        update()
+    }
+
+    /// The app can open the microphone after a quick stop. Shut that start
+    /// down once, until the start would have been called unconfirmed.
+    private func watchLateStart(_ session: DictationSession, tag: Int) {
+        guard now - session.started < DictationSession.confirmLimit else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            guard let self, self.dictationTag == tag, !self.dictating else { return }
+            self.readDictation(session.app, pid: session.pid) { [weak self] recording, running in
+                guard let self, self.dictationTag == tag, !self.dictating, running else { return }
+                if recording == true { self.pressStop(session.app, pid: session.pid, " · late start") }
+                else { self.watchLateStart(session, tag: tag) }
+            }
         }
     }
 
@@ -565,7 +757,7 @@ final class Controller {
     /// Sleep, display sleep, screen lock, a switch to another user or quit.
     /// Voice stops and the controls are released, but hands-free stays chosen.
     func suspend(_ why: String) {
-        let quiet = suspended && !stems.isArmed && !waitingForAirPods && !hasSession
+        let quiet = suspended && !stems.isArmed && !waitingForAirPods && !hasSession && !dictating
         suspended = true
         endRearmWatch()
         guard !quiet else { return }
@@ -1021,6 +1213,10 @@ final class Controller {
         }
     }
     func stop(_ via: String, force: Bool = false) {
+        if dictating {
+            stopDictation(via)
+            if !hasSession { return }
+        }
         stems.squeeze?.cancel()
         if simulated {
             trace("Dry run stop · \(via)")

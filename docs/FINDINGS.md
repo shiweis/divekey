@@ -107,6 +107,15 @@ With no music playing, ten double squeezes produced ten Bluetooth Next commands 
 
 This is a correlation in one session. The messages do not identify the earbud, and missing records would look like a right squeeze. DiveKey never uses it. The raw stem report the [stem probe](../Tools/StemProbe/README.md) can decode from a packet capture never appeared in these logs.
 
+## Dictation in Claude and ChatGPT
+
+On 20 December 2026, on the same Mac, a probe built from DiveKey's own key press and microphone check tested [dictation in the app in front](GUIDE.md#dictation-in-the-app-in-front). It pressed the shortcuts directly, without a squeeze or the DiveKey window.
+
+- **Claude 19.39161.4.** ⌘D posted to Claude's process turned dictation on. Core Audio showed `com.anthropic.claudefordesktop.helper` recording 1.00 s after the press. A second ⌘D turned it off within 0.11 s.
+- **ChatGPT 26.1215.41732**, bundle `com.openai.codex`. With ChatGPT already in front, ⇧⌘D posted to its process turned dictation on. `com.openai.codex.helper` was recording 0.33 s after the press and stopped within 0.01 s of the second press.
+- **ChatGPT needs focus in its message box.** In an earlier run the probe brought ChatGPT forward from a macOS alert without clicking anywhere, and ⇧⌘D did nothing, whether posted to the app or as a system-wide key press. Pressed by hand in the message box, it worked. ChatGPT ignores the shortcut while another text field has focus, without an active message box, or when dictation isn't available, so which of these applied is unknown.
+- Apple's speech service, `com.apple.CoreSpeech`, also used the microphone during and after the Claude run. DiveKey counts only the app and its helpers.
+
 ## What these tests do not cover
 
-Speech recognition quality, loudness at the ear, other AirPods models and generic Bluetooth headsets, other macOS versions, browsers other than Chrome, ad breaks and playlist transitions, single squeeze across a device handoff, double nod, and the task time limit at its default length. [Tested devices](GUIDE.md#tested-devices) lists what we know about other headphones. To add yours, [open a device report](https://github.com/shiweis/divekey/issues/new?template=device.yml).
+Speech recognition quality, loudness at the ear, other AirPods models and generic Bluetooth headsets, other macOS versions, browsers other than Chrome, ad breaks and playlist transitions, single squeeze across a device handoff, double nod, the task time limit at its default length, and a real squeeze with dictation in the app in front, including a stop while AirPods are in call audio. [Tested devices](GUIDE.md#tested-devices) lists what we know about other headphones. To add yours, [open a device report](https://github.com/shiweis/divekey/issues/new?template=device.yml).

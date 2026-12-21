@@ -27,6 +27,8 @@ final class Dashboard: NSView {
     let airPods = NSSwitch()
     private let airPodsState = Dashboard.text("", .caption)
     let gestures = NSPopUpButton(frame: .zero, pullsDown: false)
+    let targets = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let targetHint = Dashboard.text("", .caption, width: inner, lines: 2)
     private let guidance = Dashboard.text("", .caption, width: inner, lines: 3, reserve: 2)
     private let shortcuts = Dashboard.text("", .caption, width: inner, lines: 2)
 
@@ -97,11 +99,21 @@ final class Dashboard: NSView {
         gestures.setAccessibilityLabel("Squeeze gesture")
         gestures.target = app
         gestures.action = #selector(App.setGestures)
+        targets.addItems(withTitles: SqueezeTarget.allCases.map { $0.title })
+        targets.setAccessibilityLabel("What a squeeze starts")
+        targets.target = app
+        targets.action = #selector(App.setSqueezeTarget)
+        let choices = NSGridView(views: [
+            [Self.text("Gesture", .body), gestures],
+            [Self.text("Squeeze starts", .body), targets]
+        ])
+        choices.rowSpacing = 8
+        choices.columnSpacing = 10
+        choices.rowAlignment = .firstBaseline
         let controls = Self.column([
             Self.full(Self.row([Self.column([Self.text("AirPods controls", .section), airPodsState], spacing: 1),
                                 Self.spacer(), airPods])),
-            Self.row([Self.text("Gesture", .body), gestures], spacing: 10),
-            guidance, Self.rule(), shortcuts
+            choices, targetHint, guidance, Self.rule(), shortcuts
         ], spacing: 10)
 
         // Settings: the standard macOS form, group labels on the left.
@@ -305,6 +317,12 @@ final class Dashboard: NSView {
         gestures.isEnabled = !busy && !c.waitingForAirPods && !c.stems.isArmed
         gestures.toolTip = gestures.isEnabled ? nil : "Turn off AirPods controls to change the gesture."
         gestures.selectItem(withTitle: c.stemMode.title)
+        targets.selectItem(withTitle: c.squeezeTarget.title)
+        let apps = DictationApp.known.map { "\($0.name) (\($0.label))" }.joined(separator: " or ")
+        targetHint.stringValue = c.squeezeTarget == .activeApp ?
+            "In \(apps), a squeeze starts and stops its dictation. Elsewhere it starts Skydive." :
+            "Or choose dictation to use Claude’s or ChatGPT’s own dictation when one of them is in front."
+        targetHint.toolTip = "DiveKey presses the app’s own dictation shortcut, so it must still be the app’s default. Buttons and keyboard shortcuts always control Skydive."
 
         var warning = false
         let hint: String

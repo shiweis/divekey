@@ -15,6 +15,7 @@ Control Skydive on your Mac from your AirPods or other Bluetooth headphones. Squ
 - **Starts and stops Skydive voice** from an AirPods squeeze, a keyboard shortcut or the menu bar window. A regular start opens Skydive if needed.
 - **Leaves the task running.** Stopping voice turns listening off. Skydive finishes what you asked.
 - **Saves usage.** Skydive counts listening time toward your allowance, even when you are silent. Turning the mic off when you finish talking stops that.
+- **Can dictate in Claude or ChatGPT instead.** Choose **Squeeze starts → Dictation in the app in front**, and a squeeze in Claude or ChatGPT starts and stops that app's own dictation. Anywhere else it still starts Skydive. This is experimental. See [Dictation in Claude or ChatGPT](docs/GUIDE.md#dictation-in-the-app-in-front).
 - **Offers two gestures.** A single squeeze to start and stop, the default, or a double squeeze to start and a single squeeze to stop.
 - **Takes media controls back.** When a music app claims the AirPods controls, DiveKey asks for them again.
 - **Lowers other audio while you talk.** Music gets quieter during voice and fades back afterwards. This is on by default. Choose **Light**, **Medium** or **Strong** in **Settings**.
@@ -35,7 +36,7 @@ The badge beside Skydive’s floating panel. A green **D** means AirPods control
 - An Apple silicon Mac with macOS 26 or later. Hardware tests so far ran on macOS 27.2.
 - ChatGPT for Mac with Skydive, with its menus in English. Skydive is limited to some ChatGPT plans.
 - AirPods or other Bluetooth headphones with a play/pause button for the squeeze gestures. Only AirPods Pro 2 has been tested so far. Keyboard shortcuts and the window work with any headphones or none. See [Tested devices](docs/GUIDE.md#tested-devices).
-- [Accessibility permission](docs/GUIDE.md#turn-on-accessibility) for live use, so DiveKey can choose Start Voice and Stop Voice in Skydive's Session menu
+- [Accessibility permission](docs/GUIDE.md#turn-on-accessibility) for live use, so DiveKey can choose Start Voice and Stop Voice in Skydive's Session menu, and press dictation shortcuts if you choose dictation in the app in front
 - An administrator account for AirPods controls, which read the live system log. See [Permissions](docs/GUIDE.md#permissions).
 
 ## Quick start

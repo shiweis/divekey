@@ -26,6 +26,10 @@ struct PanelStatus {
             kind = .practice
             title = "Dry run"
             detail = "Voice stays off. Ends in 15 seconds or when you stop."
+        } else if let dictation = c.dictation {
+            kind = dictation.heard ? .listening : .working
+            title = c.state
+            detail = c.info
         } else if c.idleStatus == .failed {
             kind = .caution
             title = c.state
