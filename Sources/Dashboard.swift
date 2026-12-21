@@ -318,8 +318,10 @@ final class Dashboard: NSView {
             "DiveKey plays silence so the AirPods controls reach it, and takes them back when another player claims them."
         airPodsState.stringValue = c.handsFree ? "On" : c.exclusive ? "On for a dry run" : basic ? "On without auto-reclaim" :
             c.waitingForAirPods ? "Waiting for your AirPods" : c.rearmPending ? "Paused" : "Off"
-        gestures.isEnabled = !busy && !c.waitingForAirPods && !c.stems.isArmed
-        gestures.toolTip = gestures.isEnabled ? nil : "Turn off AirPods controls to change the gesture."
+        gestures.isEnabled = !busy && !c.dictating && !c.waitingForAirPods
+        gestures.toolTip = busy || c.dictating ? "Stop voice to change the gesture." :
+            c.waitingForAirPods ? "Wait for your AirPods to come back to change the gesture." :
+            c.stems.isArmed ? "Changing the gesture restarts AirPods controls. Wait a second before you squeeze." : nil
         gestures.selectItem(withTitle: c.stemMode.title)
         targets.selectItem(withTitle: c.squeezeTarget.title)
         sendDictation.state = c.sendDictation ? .on : .off

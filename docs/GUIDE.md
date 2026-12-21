@@ -83,7 +83,7 @@ In the menu bar, look for the **D with three sound bars**. An outline means AirP
 | Single squeeze starts and stops (default) | Squeeze once | Squeeze once again |
 | Double squeeze starts, single squeeze stops | Squeeze twice | Squeeze once |
 
-Choose **Controls → Gesture** while AirPods controls are off. Both gestures take the media controls back automatically. DiveKey remembers the gesture. Single squeeze is the default. If you already picked a gesture, DiveKey keeps it. AirPods controls [come back by themselves](#sleep-lock-and-restarts) after sleep, lock or a restart. Turn on the Advanced controls without auto-reclaim or a dry run again after each launch. Closing the window keeps the controls on.
+Choose **Controls → Gesture** whenever voice is off. If AirPods controls are on, changing the gesture restarts them, so wait a second before you squeeze. Both gestures take the media controls back automatically. DiveKey remembers the gesture. Single squeeze is the default. If you already picked a gesture, DiveKey keeps it. AirPods controls [come back by themselves](#sleep-lock-and-restarts) after sleep, lock or a restart. Turn on the Advanced controls without auto-reclaim or a dry run again after each launch. Closing the window keeps the controls on.
 
 While AirPods controls are on, a mute press on the AirPods also stops voice. See [Mute press](#mute-press) for what it needs.
 

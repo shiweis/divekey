@@ -410,11 +410,31 @@ final class Controller {
         if !value { nod.stop() }
         else if phase == .live || simulated { nod.start() }
     }
+    /// The gesture decides which media commands DiveKey takes and whether it
+    /// listens for Bluetooth squeezes, so changing it while the controls are
+    /// on restarts them. Squeezes then wait a second, as after any arming.
     func setStemMode(_ mode: StemMode) {
-        guard !hasSession, !stems.isArmed, !waitingForAirPods, mode != stemMode else { return }
+        guard !hasSession, !dictating, !waitingForAirPods, mode != stemMode else { return }
         controlsChangedAt = now
+        guard stems.isArmed else { stemMode = mode; update(); return }
+        let previous = stems.controls
+        stems.disarm()
         stemMode = mode
-        update()
+        if let previous {
+            // The same AirPods and the same dry-run deadline carry over, under
+            // the same conditions as turning the controls on by hand.
+            if canArmExclusive {
+                let controls = ExclusiveControls(live: previous.live, mode: mode,
+                                                 practiceDeadline: previous.practiceDeadline)
+                requestControls(controls, keepBudget: true, reason: "Gesture changed")
+            }
+        } else {
+            arm(true)
+            stemRouter.blockRestarts(at: controlsChangedAt)
+        }
+        if !stems.isArmed {
+            lost(armIssue ?? "Gesture changed. Turn AirPods controls back on.", issue: true)
+        }
     }
 
     private func handleStem(_ command: StemCommand, received: Double) {
