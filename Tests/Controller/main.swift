@@ -2033,8 +2033,10 @@ scenario("only a matched squeeze gives immediate feedback while connecting", mod
 for path in ["dimmed", "undimmed", "unavailable", "Mac mic", "Bluetooth stop", "quiet", "unverified"] {
     let macMic = path == "Mac mic" ? TestMicrophone() : nil
     let dim = path != "undimmed"
+    // The quiet path runs long enough to see the low gain renewed once more
+    // when media audio returns to the AirPods.
     scenario("rising cue after Connecting · " + path, mode: .toggle,
-             dimCycles: dim ? 1 : 0, microphone: macMic) { c in
+             dimCycles: dim ? (path == "quiet" ? 2 : 1) : 0, microphone: macMic) { c in
         var sounds = [String]()
         c.sound = { sounds.append($0); return 0.365 }
         c.lowerAudio = dim
@@ -2061,8 +2063,13 @@ for path in ["dimmed", "undimmed", "unavailable", "Mac mic", "Bluetooth stop", "
         case "unverified": Sky.activeReading.indicator = ""
         default: break
         }
-        DispatchQueue.advance(1.02)
-        // The AirPods cue is still pending 1.03 s after the first live sample.
+        // After a squeeze the switch to call audio is still to come, so the
+        // cue waits longer for it. Without the log stream no signal can come.
+        // A session that already ended has no cue left to wait for.
+        let short = ["unavailable", "Bluetooth stop"].contains(path)
+        let patience = short ? CallAudioCue.patience : CallAudioCue.squeezePatience
+        DispatchQueue.advance(patience - 0.03)
+        // The AirPods cue is still pending just before the wait runs out.
         expect(sounds.contains("Tink") == (macMic != nil))
         DispatchQueue.advance(0.04)
         expect(BluetoothEventMonitor.active == nil)
@@ -2370,8 +2377,46 @@ scenario("stop detection is active before the delayed start cue", dimCycles: 1) 
     c.toggleExclusive()
 }
 
-scenario("dimming settles before the live start cue", dimCycles: 1) { c in
+scenario("a squeeze start waits for call audio even when Skydive never shows Connecting", dimCycles: 1) { c in
     c.stems.airPodsInputSelected = true
+    var sounds = [String]()
+    c.sound = { sounds.append($0); return 0.395 }
+    startListening(c)
+    expect(sounds == ["Accepted"] && BluetoothEventMonitor.starts == 1)
+    // Skydive listens, but the AirPods are still switching.
+    DispatchQueue.advance(1.5)
+    expect(c.phase == .live && sounds == ["Accepted"])
+    BluetoothEventMonitor.active?.receive?(DispatchQueue.time)
+    DispatchQueue.advance(0.09)
+    expect(sounds == ["Accepted"])
+    DispatchQueue.advance(0.02)
+    expect(sounds == ["Accepted", "Tink"] && BluetoothEventMonitor.active == nil)
+    BluetoothMute.press?()
+    expectStopped(c)
+    expect(sounds == ["Accepted", "Tink", "Pop"])
+    c.toggleExclusive()
+}
+
+scenario("call audio that came up long before voice was confirmed needs no further wait",
+         mode: .toggle, dimCycles: 1) { c in
+    var sounds = [String]()
+    c.sound = { sounds.append($0); return 0.365 }
+    c.stems.airPodsInputSelected = true
+    Sky.activeReading.indicator = "Connecting"
+    c.stems.squeezePress()
+    DispatchQueue.advance(0.2)
+    BluetoothEventMonitor.active?.receive?(DispatchQueue.time)
+    DispatchQueue.advance(2)
+    expect(c.phase == .starting && sounds == ["Accepted"])
+    Sky.activeReading = Sky.listening
+    DispatchQueue.advance(0.6)
+    expect(c.phase == .live && sounds == ["Accepted", "Tink"])
+    BluetoothMute.press?()
+    expectStopped(c)
+    c.toggleExclusive()
+}
+
+scenario("dimming settles before the live start cue", dimCycles: 1) { c in
     var sounds = [String]()
     c.sound = { sounds.append($0); return 0.395 }
     startListening(c)
@@ -2789,9 +2834,9 @@ scenario("with the AirPods as the microphone, the dictation chime waits for call
     c.stems.deliver(.next)
     DispatchQueue.advance(0.1)
     ActiveApp.mic = true
-    DispatchQueue.advance(1)
+    DispatchQueue.advance(2.4)
     expect(sounds == ["Accepted", "Tink", "Pop", "Accepted"])
-    DispatchQueue.advance(0.5)
+    DispatchQueue.advance(0.6)
     expect(sounds.last == "Tink" && BluetoothEventMonitor.starts == 2)
     // A stop before the chime is due cancels it.
     c.stems.deliver(.pause)

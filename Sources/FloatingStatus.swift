@@ -61,6 +61,16 @@ final class FloatingStatus {
     // window kept its bounds. The panel inside can change size on its own.
     private var stale = true
     private var misses = 0
+    // Skydive's panel can change shape while its window stays the same, for
+    // example around "Heard you" after a stop, so one read can catch a
+    // passing shape. Read it again every second for a while after DiveKey's
+    // status changes, and every ten seconds after that.
+    private static let settleTime = 8.0
+    private static let settleInterval = 1.0
+    private static let refreshInterval = 10.0
+    private var settleUntil = -Double.infinity
+    private var lastRead = -Double.infinity
+    private var uptime: Double { ProcessInfo.processInfo.systemUptime }
 
     init() {
         window = NSPanel(contentRect: badge.frame, styleMask: [.borderless, .nonactivatingPanel],
@@ -111,6 +121,7 @@ final class FloatingStatus {
         place()
         // Skydive's panel can change size when voice starts or stops.
         stale = true
+        settleUntil = uptime + Self.settleTime
         schedule(0.3)
     }
 
@@ -133,9 +144,11 @@ final class FloatingStatus {
 
     /// The window server knows where the launcher window is without asking
     /// Skydive, so the check every two seconds is cheap. Accessibility reads
-    /// happen only when the window appears, moves or changes size, or when
-    /// DiveKey's status changes. An app's window comes from the window server
-    /// alone, so each check looks for it again: its front window can change.
+    /// happen when the window appears, moves or changes size, for a few
+    /// seconds after DiveKey's status changes, and every ten seconds to catch
+    /// a panel that changed shape inside an unchanged window. An app's window
+    /// comes from the window server alone, so each check looks for it again:
+    /// its front window can change.
     private func check() {
         guard enabled else { return }
         guard let target = wanted else {
@@ -151,9 +164,11 @@ final class FloatingStatus {
             stale = true
             window.orderOut(nil)
         }
+        let settling = uptime < settleUntil
         if case .skydive = target, !stale, let location,
-           SkydivePanel.bounds(of: location.window) == location.bounds {
-            schedule(2)
+           SkydivePanel.bounds(of: location.window) == location.bounds,
+           uptime - lastRead < (settling ? Self.settleInterval : Self.refreshInterval) * 0.9 {
+            schedule(settling ? Self.settleInterval : 2)
             return
         }
         guard !searching else { return }
@@ -170,6 +185,7 @@ final class FloatingStatus {
                 guard self.enabled else { return }
                 // The target changed while this search ran.
                 guard target == self.anchor else { self.check(); return }
+                self.lastRead = self.uptime
                 let moved = found != self.location
                 self.location = found
                 self.stale = moved
@@ -180,7 +196,8 @@ final class FloatingStatus {
                 // An app's window costs no Accessibility read, so keep to 2 s.
                 var wait = min(10, Double(1 << min(self.misses, 4)))
                 if case .app = target { wait = min(wait, 2) }
-                self.schedule(found == nil ? wait : (moved ? 0.15 : 2))
+                let calm = self.uptime < self.settleUntil ? Self.settleInterval : 2
+                self.schedule(found == nil ? wait : (moved ? 0.15 : calm))
             }
         }
     }
