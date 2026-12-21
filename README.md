@@ -15,7 +15,7 @@ Control Skydive on your Mac from your AirPods or other Bluetooth headphones. Squ
 - **Starts and stops Skydive voice** from an AirPods squeeze, a keyboard shortcut or the menu bar window. A regular start opens Skydive if needed.
 - **Leaves the task running.** Stopping voice turns listening off. Skydive finishes what you asked.
 - **Saves usage.** Skydive counts listening time toward your allowance, even when you are silent. Turning the mic off when you finish talking stops that.
-- **Can dictate in Claude or ChatGPT instead.** Choose **Squeeze starts → Dictation in the app in front**, and a squeeze in Claude or ChatGPT starts and stops that app's own dictation. Turn on **Send when dictation stops** and the stop squeeze sends the message too. Anywhere else it still starts Skydive. This is experimental. See [Dictation in Claude or ChatGPT](docs/GUIDE.md#dictation-in-the-app-in-front).
+- **Can dictate in Claude or ChatGPT instead.** Choose **Squeeze starts → Dictation in the app in front**, and a squeeze in Claude or ChatGPT starts and stops that app's own dictation. The stop squeeze sends the message too, unless you turn off **Send when dictation stops**. Anywhere else it still starts Skydive. This is experimental. See [Dictation in Claude or ChatGPT](docs/GUIDE.md#dictation-in-the-app-in-front).
 - **Offers two gestures.** A single squeeze to start and stop, the default, or a double squeeze to start and a single squeeze to stop.
 - **Takes media controls back.** When a music app claims the AirPods controls, DiveKey asks for them again.
 - **Lowers other audio while you talk.** Music gets quieter during voice and fades back afterwards. This is on by default. Choose **Light**, **Medium** or **Strong** in **Settings**.
