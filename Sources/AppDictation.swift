@@ -142,6 +142,11 @@ struct DictationApp: Equatable {
     /// The shortcut DiveKey presses: the app's default, or the saved one.
     let shortcut: KeyChord
     let settings: Settings
+    /// Return pressed while the app dictates stops dictation and sends once
+    /// the text is in, so DiveKey doesn't have to guess when it lands.
+    /// ChatGPT's message box does this. Claude's does only behind a flag
+    /// DiveKey can't read.
+    let sendsWhileDictating: Bool
 
     var key: UInt16 { shortcut.key }
     var modifiers: Modifiers { shortcut.modifiers }
@@ -149,17 +154,18 @@ struct DictationApp: Equatable {
 
     static let claude = DictationApp(name: "Claude", bundle: "com.anthropic.claudefordesktop",
                                      shortcut: KeyChord(key: UInt16(kVK_ANSI_D), modifiers: .command, keyLabel: "D"),
-                                     settings: .claudeConfig)
+                                     settings: .claudeConfig, sendsWhileDictating: false)
     // The ChatGPT app that includes Codex uses the Codex bundle identifier.
     static let chatGPT = DictationApp(name: "ChatGPT", bundle: "com.openai.codex",
                                       shortcut: KeyChord(key: UInt16(kVK_ANSI_D), modifiers: [.shift, .command], keyLabel: "D"),
-                                      settings: .codexKeybindings)
+                                      settings: .codexKeybindings, sendsWhileDictating: true)
     static let known = [claude, chatGPT]
     static let dictationCommand = "composer.toggleDictation"
 
     /// The same app pressing another shortcut.
     func pressing(_ chord: KeyChord) -> DictationApp {
-        DictationApp(name: name, bundle: bundle, shortcut: chord, settings: settings)
+        DictationApp(name: name, bundle: bundle, shortcut: chord, settings: settings,
+                     sendsWhileDictating: sendsWhileDictating)
     }
 
     /// The settings file, from the home folder and the environment. Codex
@@ -295,6 +301,9 @@ struct DictationSend {
     static let longestWait = 5.0
     /// A microphone still on this long after the stop means it didn't stop.
     static let micLimit = 8.0
+    /// Return pressed while dictating should turn the microphone off within
+    /// this long. If it doesn't, DiveKey stops dictation with the shortcut.
+    static let returnStopLimit = 2.0
     /// Return, which sends in Claude and in ChatGPT's default settings.
     static let key = KeyChord(key: UInt16(kVK_Return), modifiers: [], keyLabel: "↩")
 
