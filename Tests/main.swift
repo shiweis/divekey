@@ -991,7 +991,7 @@ test("a squeeze starts Skydive unless dictation in the app in front was chosen")
     expect(SqueezeTarget.saved(nil) == .skydive && SqueezeTarget.saved("dictation") == .skydive)
     expect(SqueezeTarget.saved("activeApp") == .activeApp && SqueezeTarget.saved("skydive") == .skydive)
 }
-test("only Claude and ChatGPT get their default dictation shortcuts") {
+test("only Claude and ChatGPT have dictation shortcuts, ⌘D and ⇧⌘D by default") {
     expect(DictationApp.matching("com.anthropic.claudefordesktop") == .claude)
     expect(DictationApp.matching("com.openai.codex") == .chatGPT)
     for other in [nil, "", "com.openai.sky.dive", "com.anthropic.claudefordesktop.helper", "com.apple.Terminal"] {
@@ -999,6 +999,57 @@ test("only Claude and ChatGPT get their default dictation shortcuts") {
     }
     expect(DictationApp.claude.key == 0x02 && DictationApp.claude.modifiers == .command)
     expect(DictationApp.chatGPT.key == 0x02 && DictationApp.chatGPT.modifiers == [.shift, .command])
+    expect(DictationApp.claude.label == "⌘D" && DictationApp.chatGPT.label == "⇧⌘D")
+}
+test("accelerators from the apps' settings become key presses") {
+    func chord(_ text: String) -> String? {
+        KeyChord(accelerator: text).map { "\($0.label) \($0.key) \($0.modifiers.rawValue)" }
+    }
+    expect(chord("Shift+Command+D") == "⇧⌘D 2 3" && chord("CmdOrCtrl+Shift+D") == "⇧⌘D 2 3")
+    expect(chord("cmd+shift+d") == chord("Shift+Command+D") && chord(" Command+D ") == "⌘D 2 1")
+    expect(chord("Ctrl+Alt+Space") == "⌃⌥Space 49 12" && chord("Option+F5") == "⌥F5 96 4")
+    expect(chord("Control+Option+Shift+Command+0") == "⌃⌥⇧⌘0 29 15" && chord("Cmd+/") == "⌘/ 44 1")
+    expect(chord("F13") == "F13 105 0" && chord("Super+Return") == "⌘Return 36 1" && chord("Meta+Up") == "⌘↑ 126 1")
+    for unsupported in ["", "Cmd", "Cmd+Shift", "Cmd+K Cmd+D", "Fn+D", "Dictation", "Cmd+D+E", "Cmd++",
+                        "Cmd+Plus", "Cmd+!", "F21", "Cmd+Ä", "Hyper+D"] {
+        expect(KeyChord(accelerator: unsupported) == nil)
+    }
+}
+test("Claude's shortcut comes from its desktop config") {
+    let claude = DictationApp.claude
+    func read(_ json: String?) -> SavedShortcut { claude.savedShortcut(from: json.map { Data($0.utf8) }) }
+    let standard = SavedShortcut.chord(claude.shortcut)
+    expect(read(nil) == standard && read("") == standard && read("not json") == standard && read("[]") == standard)
+    expect(read(#"{"mcpServers": {}}"#) == standard && read(#"{"preferences": {"quickEntryDictationShortcut": "capslock"}}"#) == standard)
+    expect(read(#"{"preferences": {"dictationShortcut": "default"}}"#) == standard)
+    expect(read(#"{"preferences": {"dictationShortcut": "off"}}"#) == .off)
+    expect(read(#"{"preferences": {"dictationShortcut": {"accelerator": "Alt+Command+D"}}}"#) ==
+           .chord(KeyChord(key: 0x02, modifiers: [.option, .command], keyLabel: "D")))
+    expect(read(#"{"preferences": {"dictationShortcut": {"accelerator": "Fn"}}}"#) == .unsupported("Fn"))
+    expect(read(#"{"preferences": {"dictationShortcut": 7}}"#) == standard)
+    expect(claude.settingsPath(home: "/Users/a", environment: ["CODEX_HOME": "/x"]) ==
+           "/Users/a/Library/Application Support/Claude/claude_desktop_config.json")
+}
+test("ChatGPT's shortcut comes from the Codex keybindings") {
+    let chatGPT = DictationApp.chatGPT
+    func read(_ json: String?) -> SavedShortcut { chatGPT.savedShortcut(from: json.map { Data($0.utf8) }) }
+    let standard = SavedShortcut.chord(chatGPT.shortcut)
+    expect(read(nil) == standard && read("{}") == standard && read(#"[{"command": "other", "key": "Cmd+D"}]"#) == standard)
+    expect(read(#"[{"command": "composer.toggleDictation", "key": "CmdOrCtrl+Alt+D"}]"#) ==
+           .chord(KeyChord(key: 0x02, modifiers: [.option, .command], keyLabel: "D")))
+    expect(read(#"[{"command": "composer.toggleDictation", "key": null}]"#) == .off)
+    // Several keys: the first one DiveKey can press. Comments and trailing commas are allowed.
+    expect(read("""
+        [ // mine
+          {"command": "composer.toggleDictation", "key": "Cmd+K Cmd+D"},
+          {"command": "composer.toggleDictation", "key": "Ctrl+Shift+D"},
+        ]
+        """) == .chord(KeyChord(key: 0x02, modifiers: [.control, .shift], keyLabel: "D")))
+    expect(read(#"[{"command": "composer.toggleDictation", "key": "Cmd+K Cmd+D"}]"#) == .unsupported("Cmd+K Cmd+D"))
+    expect(chatGPT.settingsPath(home: "/Users/a", environment: [:]) == "/Users/a/.codex/keybindings.json")
+    expect(chatGPT.settingsPath(home: "/Users/a", environment: ["CODEX_HOME": ""]) == "/Users/a/.codex/keybindings.json")
+    expect(chatGPT.settingsPath(home: "/Users/a", environment: ["CODEX_HOME": "/opt/codex"]) == "/opt/codex/keybindings.json")
+    expect(chatGPT.pressing(KeyChord(accelerator: "Cmd+E")!).label == "⌘E" && chatGPT.pressing(chatGPT.shortcut) == chatGPT)
 }
 test("an app records when it or one of its helpers uses the microphone") {
     let claude = DictationApp.claude

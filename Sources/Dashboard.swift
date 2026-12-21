@@ -318,11 +318,12 @@ final class Dashboard: NSView {
         gestures.toolTip = gestures.isEnabled ? nil : "Turn off AirPods controls to change the gesture."
         gestures.selectItem(withTitle: c.stemMode.title)
         targets.selectItem(withTitle: c.squeezeTarget.title)
-        let apps = DictationApp.known.map { "\($0.name) (\($0.label))" }.joined(separator: " or ")
+        let apps = DictationApp.known.map { $0.name }.joined(separator: " or ")
+        let defaults = DictationApp.known.map { "\($0.label) in \($0.name)" }.joined(separator: " and ")
         targetHint.stringValue = c.squeezeTarget == .activeApp ?
-            "In \(apps), a squeeze starts and stops its dictation. Elsewhere it starts Skydive." :
+            "In \(apps), a squeeze starts and stops the app’s own dictation. Elsewhere it starts Skydive." :
             "Or choose dictation to use Claude’s or ChatGPT’s own dictation when one of them is in front."
-        targetHint.toolTip = "DiveKey presses the app’s own dictation shortcut, so it must still be the app’s default. Buttons and keyboard shortcuts always control Skydive."
+        targetHint.toolTip = "DiveKey reads each app’s dictation shortcut from its settings, \(defaults) unless you changed it. Buttons and keyboard shortcuts always control Skydive."
 
         var warning = false
         let hint: String

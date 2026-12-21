@@ -1,3 +1,4 @@
+import Carbon.HIToolbox
 import Foundation
 
 /// What a squeeze starts. Skydive is the default. With `activeApp`, a squeeze
@@ -19,11 +20,9 @@ enum SqueezeTarget: String, CaseIterable {
     }
 }
 
-/// An app with a shortcut that starts and stops dictation in the chat being
-/// typed in. Both are the apps' defaults, read from Claude 19.39161 and
-/// ChatGPT 26.1215 on macOS, and both toggle. Someone who changes the shortcut
-/// in the app needs to change it back for squeezes to work.
-struct DictationApp: Equatable {
+/// A key with modifiers that DiveKey can press, as a macOS virtual key code.
+/// Codes are key positions on the US layout, as in Carbon's kVK constants.
+struct KeyChord: Equatable {
     struct Modifiers: OptionSet, Equatable {
         let rawValue: Int
         static let command = Modifiers(rawValue: 1 << 0)
@@ -32,20 +31,181 @@ struct DictationApp: Equatable {
         static let control = Modifiers(rawValue: 1 << 3)
     }
 
-    let name: String
-    let bundle: String
-    /// A macOS virtual key code, as in Carbon's kVK constants.
     let key: UInt16
     let modifiers: Modifiers
     let label: String
 
-    static let ansiD: UInt16 = 0x02
+    init(key: UInt16, modifiers: Modifiers, keyLabel: String) {
+        self.key = key
+        self.modifiers = modifiers
+        let symbols: [(Modifiers, String)] = [(.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")]
+        label = symbols.filter { modifiers.contains($0.0) }.map { $0.1 }.joined() + keyLabel
+    }
+
+    /// An Electron-style accelerator, as Claude and ChatGPT save them:
+    /// "Shift+Command+D", "CmdOrCtrl+Shift+D", "Ctrl+Alt+Space". Case doesn't
+    /// matter. nil for what DiveKey can't press: two-step shortcuts, Fn or
+    /// the Dictation key, Plus and other shifted symbols, or anything without
+    /// exactly one key.
+    init?(accelerator: String) {
+        let text = accelerator.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty, !text.contains(" ") else { return nil }
+        var modifiers = Modifiers()
+        var key: (code: UInt16, label: String)?
+        for part in text.components(separatedBy: "+") {
+            let name = part.lowercased()
+            if let modifier = Self.modifierNames[name] {
+                modifiers.insert(modifier)
+            } else if key == nil, let code = Self.keyNamed(name) {
+                key = code
+            } else {
+                return nil
+            }
+        }
+        guard let key else { return nil }
+        self.init(key: key.code, modifiers: modifiers, keyLabel: key.label)
+    }
+
+    // On a Mac, Electron reads Super and Meta as Command too.
+    private static let modifierNames: [String: Modifiers] = [
+        "command": .command, "cmd": .command, "commandorcontrol": .command, "cmdorctrl": .command,
+        "super": .command, "meta": .command, "mod": .command,
+        "control": .control, "ctrl": .control,
+        "alt": .option, "option": .option, "opt": .option,
+        "shift": .shift
+    ]
+
+    private static let letters: [Int] = [kVK_ANSI_A, kVK_ANSI_B, kVK_ANSI_C, kVK_ANSI_D, kVK_ANSI_E, kVK_ANSI_F,
+        kVK_ANSI_G, kVK_ANSI_H, kVK_ANSI_I, kVK_ANSI_J, kVK_ANSI_K, kVK_ANSI_L, kVK_ANSI_M, kVK_ANSI_N, kVK_ANSI_O,
+        kVK_ANSI_P, kVK_ANSI_Q, kVK_ANSI_R, kVK_ANSI_S, kVK_ANSI_T, kVK_ANSI_U, kVK_ANSI_V, kVK_ANSI_W, kVK_ANSI_X,
+        kVK_ANSI_Y, kVK_ANSI_Z]
+    private static let digits: [Int] = [kVK_ANSI_0, kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5,
+        kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9]
+    private static let functionKeys: [Int] = [kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8,
+        kVK_F9, kVK_F10, kVK_F11, kVK_F12, kVK_F13, kVK_F14, kVK_F15, kVK_F16, kVK_F17, kVK_F18, kVK_F19, kVK_F20]
+    private static let named: [String: (Int, String)] = [
+        "space": (kVK_Space, "Space"), "tab": (kVK_Tab, "Tab"),
+        "enter": (kVK_Return, "Return"), "return": (kVK_Return, "Return"),
+        "escape": (kVK_Escape, "Esc"), "esc": (kVK_Escape, "Esc"),
+        "backspace": (kVK_Delete, "Delete"), "delete": (kVK_ForwardDelete, "Forward Delete"),
+        "up": (kVK_UpArrow, "↑"), "down": (kVK_DownArrow, "↓"), "left": (kVK_LeftArrow, "←"), "right": (kVK_RightArrow, "→"),
+        "home": (kVK_Home, "Home"), "end": (kVK_End, "End"),
+        "pageup": (kVK_PageUp, "Page Up"), "pagedown": (kVK_PageDown, "Page Down"),
+        "-": (kVK_ANSI_Minus, "-"), "=": (kVK_ANSI_Equal, "="), "[": (kVK_ANSI_LeftBracket, "["),
+        "]": (kVK_ANSI_RightBracket, "]"), "\\": (kVK_ANSI_Backslash, "\\"), ";": (kVK_ANSI_Semicolon, ";"),
+        "'": (kVK_ANSI_Quote, "'"), ",": (kVK_ANSI_Comma, ","), ".": (kVK_ANSI_Period, "."),
+        "/": (kVK_ANSI_Slash, "/"), "`": (kVK_ANSI_Grave, "`")
+    ]
+
+    private static func keyNamed(_ name: String) -> (code: UInt16, label: String)? {
+        let scalars = name.unicodeScalars
+        if scalars.count == 1, let value = scalars.first?.value {
+            if (97...122).contains(value) { return (UInt16(letters[Int(value - 97)]), name.uppercased()) }
+            if (48...57).contains(value) { return (UInt16(digits[Int(value - 48)]), name) }
+        }
+        if name.hasPrefix("f"), let number = Int(name.dropFirst()), (1...functionKeys.count).contains(number) {
+            return (UInt16(functionKeys[number - 1]), "F\(number)")
+        }
+        guard let entry = named[name] else { return nil }
+        return (UInt16(entry.0), entry.1)
+    }
+}
+
+/// The dictation shortcut an app's settings name.
+enum SavedShortcut: Equatable {
+    case chord(KeyChord)
+    /// Turned off in the app, so there is nothing to press.
+    case off
+    /// Saved, but not something DiveKey can press. Holds the app's own text.
+    case unsupported(String)
+}
+
+/// An app with a shortcut that starts and stops dictation in the chat being
+/// typed in. The defaults were read from Claude 19.39161 and ChatGPT
+/// 26.1215 on macOS, and both toggle. Each squeeze reads the shortcut from
+/// the app's settings, so one the person changed works too.
+struct DictationApp: Equatable {
+    typealias Modifiers = KeyChord.Modifiers
+    /// Where an app keeps its shortcut.
+    enum Settings: Equatable {
+        /// Claude's claude_desktop_config.json: preferences.dictationShortcut
+        /// is "default", "off" or {"accelerator": "Shift+Command+D"}.
+        case claudeConfig
+        /// Codex's keybindings.json, which ChatGPT shares: a list of
+        /// {"command", "key"} entries. Entries for a command replace its
+        /// default, and a null key removes it.
+        case codexKeybindings
+    }
+
+    let name: String
+    let bundle: String
+    /// The shortcut DiveKey presses: the app's default, or the saved one.
+    let shortcut: KeyChord
+    let settings: Settings
+
+    var key: UInt16 { shortcut.key }
+    var modifiers: Modifiers { shortcut.modifiers }
+    var label: String { shortcut.label }
+
     static let claude = DictationApp(name: "Claude", bundle: "com.anthropic.claudefordesktop",
-                                     key: ansiD, modifiers: .command, label: "⌘D")
+                                     shortcut: KeyChord(key: UInt16(kVK_ANSI_D), modifiers: .command, keyLabel: "D"),
+                                     settings: .claudeConfig)
     // The ChatGPT app that includes Codex uses the Codex bundle identifier.
     static let chatGPT = DictationApp(name: "ChatGPT", bundle: "com.openai.codex",
-                                      key: ansiD, modifiers: [.shift, .command], label: "⇧⌘D")
+                                      shortcut: KeyChord(key: UInt16(kVK_ANSI_D), modifiers: [.shift, .command], keyLabel: "D"),
+                                      settings: .codexKeybindings)
     static let known = [claude, chatGPT]
+    static let dictationCommand = "composer.toggleDictation"
+
+    /// The same app pressing another shortcut.
+    func pressing(_ chord: KeyChord) -> DictationApp {
+        DictationApp(name: name, bundle: bundle, shortcut: chord, settings: settings)
+    }
+
+    /// The settings file, from the home folder and the environment. Codex
+    /// moves its folder with CODEX_HOME.
+    func settingsPath(home: String, environment: [String: String]) -> String {
+        switch settings {
+        case .claudeConfig:
+            return home + "/Library/Application Support/Claude/claude_desktop_config.json"
+        case .codexKeybindings:
+            let folder = environment["CODEX_HOME"].flatMap { $0.isEmpty ? nil : $0 } ?? home + "/.codex"
+            return folder + "/keybindings.json"
+        }
+    }
+
+    /// The shortcut the settings file names. A missing or unreadable file,
+    /// or a value in a shape DiveKey doesn't know, means the app's default.
+    func savedShortcut(from data: Data?) -> SavedShortcut {
+        let standard = SavedShortcut.chord(shortcut)
+        guard let data, let json = try? JSONSerialization.jsonObject(with: data, options: [.json5Allowed]) else {
+            return standard
+        }
+        func parse(_ accelerator: String) -> SavedShortcut {
+            KeyChord(accelerator: accelerator).map(SavedShortcut.chord) ?? .unsupported(accelerator)
+        }
+        switch settings {
+        case .claudeConfig:
+            guard let preferences = (json as? [String: Any])?["preferences"] as? [String: Any],
+                  let value = preferences["dictationShortcut"] else { return standard }
+            if let text = value as? String {
+                switch text.lowercased() {
+                case "default": return standard
+                case "off": return .off
+                default: return parse(text)
+                }
+            }
+            if let accelerator = (value as? [String: Any])?["accelerator"] as? String { return parse(accelerator) }
+            return standard
+        case .codexKeybindings:
+            guard let entries = json as? [[String: Any]] else { return standard }
+            let mine = entries.filter { $0["command"] as? String == Self.dictationCommand }
+            guard !mine.isEmpty else { return standard }
+            let keys = mine.compactMap { $0["key"] as? String }
+            if let chord = keys.lazy.compactMap(KeyChord.init(accelerator:)).first { return .chord(chord) }
+            return keys.first.map(SavedShortcut.unsupported) ?? .off
+        }
+    }
 
     static func matching(_ bundle: String?) -> DictationApp? {
         known.first { $0.bundle == bundle }
