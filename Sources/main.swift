@@ -64,6 +64,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         prefs.removeObject(forKey: "live") // Dry run is never remembered.
         c.setStemMode(StemMode.saved(prefs.string(forKey: "stemMode")))
         c.squeezeTarget = SqueezeTarget.saved(prefs.string(forKey: "squeezeTarget"))
+        c.sendDictation = prefs.bool(forKey: "sendDictation")
         c.resumeOnReturn = prefs.bool(forKey: "resumeOnReturn")
         c.askOnConnect = prefs.bool(forKey: "askOnConnect")
         c.lowerAudio = prefs.bool(forKey: "lowerAudio")
@@ -346,6 +347,12 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         c.squeezeTarget = SqueezeTarget.allCases[index]
         prefs.set(c.squeezeTarget.rawValue, forKey: "squeezeTarget")
         c.record("Squeeze starts · " + c.squeezeTarget.title)
+        render()
+    }
+    @objc func setSendDictation() {
+        c.sendDictation = ui.sendDictation.state == .on
+        prefs.set(c.sendDictation, forKey: "sendDictation")
+        c.record("Send when dictation stops · " + (c.sendDictation ? "on" : "off"))
         render()
     }
     @objc func sounds() { prefs.set(ui.sound.state == .off,forKey:"silent"); render() }

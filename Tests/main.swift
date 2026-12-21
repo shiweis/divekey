@@ -1086,4 +1086,45 @@ test("a stop presses the toggle unless the app is quiet") {
     _ = session.observe(true, at: 1)
     expect(!session.watchesLateStart(recording: false))
 }
+test("a message box keeps a fingerprint of its text, not the text") {
+    let box = MessageBox(id: 1, text: "  Book a table for two\n")
+    expect(box == MessageBox(id: 1, text: "Book a table for two") && !box.blank)
+    expect(box != MessageBox(id: 2, text: "Book a table for two") && box != MessageBox(id: 1, text: "Book a table"))
+    expect(MessageBox(id: 1, text: " \n").blank && MessageBox(id: 1, text: "") == MessageBox(id: 1, text: "\n"))
+    expect(!String(describing: box).contains("table"))
+}
+test("sending waits for the microphone to close and new text to hold still") {
+    let empty = MessageBox(id: 7, text: "")
+    let text = MessageBox(id: 7, text: "Book a table for two")
+    var send = DictationSend(app: .claude, pid: 4, before: empty, stopped: 10)
+    expect(send.observe(recording: false, box: empty, at: 10.25) == .wait)
+    // Text while the microphone is still on, or an unreadable box, waits.
+    expect(send.observe(recording: true, box: text, at: 10.5) == .wait)
+    expect(send.observe(recording: nil, box: text, at: 10.75) == .wait)
+    expect(send.observe(recording: false, box: nil, at: 11) == .wait)
+    expect(send.observe(recording: false, box: text, at: 11.25) == .wait)
+    expect(send.observe(recording: false, box: text, at: 11.75) == .wait)
+    // A longer transcript starts the wait again.
+    let longer = MessageBox(id: 7, text: "Book a table for two at eight")
+    expect(send.observe(recording: false, box: longer, at: 11.9) == .wait)
+    expect(send.observe(recording: false, box: longer, at: 12.5) == .wait)
+    expect(send.observe(recording: false, box: longer, at: 12.7) == .send)
+    expect(send.unsent(longer) && !send.unsent(empty) && !send.unsent(nil))
+}
+test("sending needs new text in the same box before its limit") {
+    let typed = MessageBox(id: 7, text: "Draft:")
+    var send = DictationSend(app: .chatGPT, pid: 4, before: typed, stopped: 0)
+    // The text it started with, or a box cleared by hand, is nothing new.
+    expect(send.observe(recording: false, box: typed, at: 1) == .wait)
+    expect(send.observe(recording: false, box: MessageBox(id: 7, text: " "), at: 2) == .wait)
+    expect(send.observe(recording: false, box: typed, at: DictationSend.limit) == .nothingNew)
+    var moved = DictationSend(app: .chatGPT, pid: 4, before: typed, stopped: 0)
+    expect(moved.observe(recording: false, box: MessageBox(id: 8, text: "search"), at: 1) == .moved)
+    // Text that added to what was typed sends.
+    var added = DictationSend(app: .chatGPT, pid: 4, before: typed, stopped: 0)
+    let more = MessageBox(id: 7, text: "Draft: call the venue")
+    expect(added.observe(recording: false, box: more, at: 1) == .wait)
+    expect(added.observe(recording: false, box: more, at: 1.75) == .send)
+    expect(DictationSend.key.label == "↩" && DictationSend.key.modifiers.isEmpty)
+}
 print("\(passed) tests passed")

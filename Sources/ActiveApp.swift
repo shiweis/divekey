@@ -2,7 +2,8 @@ import AppKit
 import CoreAudio
 
 /// The app in front, and what DiveKey does with a dictation app: read and
-/// press its shortcut and see whether it is recording.
+/// press its shortcut, see whether it is recording, and read its message box
+/// to send what was dictated.
 enum ActiveApp {
     struct Front: Equatable {
         let pid: pid_t
@@ -24,24 +25,68 @@ enum ActiveApp {
         return app.savedShortcut(from: FileManager.default.contents(atPath: path))
     }
 
-    /// One press and release of the app's shortcut, delivered to that process
-    /// only, so it can't reach a different app that came to the front. The
-    /// private event source keeps keys the person is holding out of it.
-    /// Posting keys needs the Accessibility permission.
-    static func press(_ app: DictationApp, pid: pid_t) -> Bool {
+    /// One press and release of a key, such as the app's dictation shortcut,
+    /// delivered to that process only, so it can't reach a different app
+    /// that came to the front. The private event source keeps keys the
+    /// person is holding out of it. Posting keys needs the Accessibility
+    /// permission.
+    static func press(_ chord: KeyChord, pid: pid_t) -> Bool {
         guard let source = CGEventSource(stateID: .privateState),
-              let down = CGEvent(keyboardEventSource: source, virtualKey: app.key, keyDown: true),
-              let up = CGEvent(keyboardEventSource: source, virtualKey: app.key, keyDown: false) else { return false }
+              let down = CGEvent(keyboardEventSource: source, virtualKey: chord.key, keyDown: true),
+              let up = CGEvent(keyboardEventSource: source, virtualKey: chord.key, keyDown: false) else { return false }
         var flags = CGEventFlags()
-        if app.modifiers.contains(.command) { flags.insert(.maskCommand) }
-        if app.modifiers.contains(.shift) { flags.insert(.maskShift) }
-        if app.modifiers.contains(.option) { flags.insert(.maskAlternate) }
-        if app.modifiers.contains(.control) { flags.insert(.maskControl) }
+        if chord.modifiers.contains(.command) { flags.insert(.maskCommand) }
+        if chord.modifiers.contains(.shift) { flags.insert(.maskShift) }
+        if chord.modifiers.contains(.option) { flags.insert(.maskAlternate) }
+        if chord.modifiers.contains(.control) { flags.insert(.maskControl) }
         down.flags = flags
         up.flags = flags
         down.postToPid(pid)
         up.postToPid(pid)
         return true
+    }
+
+    /// Apps whose accessibility DiveKey turned on to read the message box.
+    /// Used on the worker queue only.
+    private static var opened = Set<pid_t>()
+    private static let manualAccessibility = "AXManualAccessibility" as CFString
+
+    /// The text box with the keyboard focus in the app, or nil when there is
+    /// none DiveKey can read. Claude and ChatGPT are Electron apps, which
+    /// describe their windows only to assistive apps that ask, so the first
+    /// read asks the way Electron documents and later reads find the box.
+    static func messageBox(_ pid: pid_t) -> MessageBox? {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.35)
+        if !opened.contains(pid) {
+            var on: CFTypeRef?
+            let read = AXUIElementCopyAttributeValue(app, manualAccessibility, &on)
+            if !(read == .success && (on as? Bool) == true),
+               AXUIElementSetAttributeValue(app, manualAccessibility, kCFBooleanTrue) == .success {
+                opened.insert(pid)
+            }
+        }
+        var focused: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+              let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
+        let element = focused as! AXUIElement
+        AXUIElementSetMessagingTimeout(element, 0.35)
+        var role: CFTypeRef?
+        var text: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role) == .success,
+              let role = role as? String, role == kAXTextAreaRole || role == kAXTextFieldRole,
+              AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &text) == .success,
+              let text = text as? String else { return nil }
+        return MessageBox(id: Int(bitPattern: CFHash(element)), text: text)
+    }
+
+    /// Turn the app's accessibility back off if DiveKey turned it on, unless
+    /// VoiceOver is using it.
+    static func releaseMessageBox(_ pid: pid_t) {
+        guard opened.remove(pid) != nil, !NSWorkspace.shared.isVoiceOverEnabled else { return }
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.35)
+        AXUIElementSetAttributeValue(app, manualAccessibility, kCFBooleanFalse)
     }
 
     /// Whether the app or one of its helpers is using a microphone. Reads

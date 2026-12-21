@@ -63,6 +63,14 @@ final class Controller {
     /// the previous one back. The tag cancels a pending restore.
     private var dictationInput = false
     private var dictationInputTag = 0
+    /// Controls → Send when dictation stops: after a squeeze stops dictation,
+    /// press Return once the transcript is in the message box.
+    var sendDictation = false {
+        didSet { if !sendDictation { cancelSend("Send when dictation stops off") } }
+    }
+    /// A stopped dictation waiting for its text before Return.
+    private(set) var sending: DictationSend?
+    private var sendTag = 0
     private var pendingReturn: AirPodsReturn?
     var waitingForAirPods: Bool { pendingReturn != nil }
     var resumeOnReturn = false {
@@ -372,6 +380,7 @@ final class Controller {
         if !rearm { keepHandsFree = false }
         trace(why)
         if dictating { stopDictation("Safety stop") }
+        cancelSend("Safety stop")
         armIssue = issue ? why : nil
         stems.disarm()
         route()
@@ -435,7 +444,7 @@ final class Controller {
         trace("Media \(command.rawValue) → \(result)")
         switch result {
         case .start: squeezeStart(command)
-        case .stop: if dictating { stopDictation(command.rawValue) } else { stop(command.rawValue) }
+        case .stop: if dictating { stopDictation(command.rawValue, send: true) } else { stop(command.rawValue) }
         case .ignore: break
         }
     }
@@ -457,6 +466,8 @@ final class Controller {
     private func startDictation(_ found: DictationApp, pid: pid_t, via: String) {
         guard !hasSession, !dictating, !waitingForAirPods else { return }
         stems.squeeze?.cancel()
+        // Another squeeze before the text arrived means more to say.
+        cancelSend("\(via) · dictating again")
         guard trusted else {
             state = "Accessibility needed"
             info = "Enable DiveKey in System Settings so it can press \(found.name)’s dictation shortcut."
@@ -482,7 +493,7 @@ final class Controller {
             }
             if recording == true {
                 self.trace("\(app.name) already dictating · this squeeze stops it")
-                self.stopDictation(via)
+                self.stopDictation(via, send: true)
                 return
             }
             self.selectDictationInput(tag) { [weak self] in self?.pressStart(app, pid: pid, tag: tag) }
@@ -516,7 +527,7 @@ final class Controller {
     }
 
     private func pressStart(_ app: DictationApp, pid: pid_t, tag: Int) {
-        guard ActiveApp.press(app, pid: pid) else {
+        guard ActiveApp.press(app.shortcut, pid: pid) else {
             endDictation("Check \(app.name)", cue: "Basso", info: "DiveKey couldn’t press \(app.label) in \(app.name).")
             return
         }
@@ -582,6 +593,7 @@ final class Controller {
                 case .none:
                     self.dictation = session
                 }
+                if self.sendDictation, session.box == nil { self.readMessageBox(tag) }
                 self.watchDictation(tag, after: session.heard ? 1 : 0.25)
             }
         }
@@ -593,12 +605,12 @@ final class Controller {
         guard stems.isArmed, !hasSession else { return }
         AccessoryMute.shared.listen { [weak self] in
             guard let self, self.dictationTag == tag, self.dictating else { return }
-            self.stopDictation("Accessory mute")
+            self.stopDictation("Accessory mute", send: true)
         }
         guard bluetoothStop else { return }
         bluetooth.listen(onPress: { [weak self] in
             guard let self, self.dictationTag == tag, self.dictating else { return }
-            self.stopDictation("Bluetooth mute")
+            self.stopDictation("Bluetooth mute", send: true)
         }, unavailable: { [weak self] in
             guard let self, self.dictationTag == tag, self.dictating else { return }
             self.trace("Bluetooth mute stream unavailable")
@@ -620,6 +632,7 @@ final class Controller {
     private func endDictation(_ title: String, cue: String, info: String) {
         guard let session = closeDictation() else { return }
         restoreDictationInput(session)
+        releaseMessageBox(session.pid)
         trace("\(session.app.name) dictation ended · \(info)")
         state = title
         self.info = info
@@ -627,7 +640,9 @@ final class Controller {
         update()
     }
 
-    private func stopDictation(_ via: String) {
+    /// `send` is for a squeeze: with Send when dictation stops on, Return
+    /// follows once the text is in.
+    private func stopDictation(_ via: String, send: Bool = false) {
         guard let session = closeDictation() else { return }
         let tag = dictationTag
         let app = session.app
@@ -635,6 +650,7 @@ final class Controller {
         state = "Dictation off"
         info = "Stopped in \(app.name). Squeeze again to dictate."
         _ = sound("Pop")
+        if send && sendDictation { beginSend(session) } else { releaseMessageBox(session.pid) }
         update()
         restoreDictationInput(session)
         readDictation(app, pid: session.pid) { [weak self] recording, running in
@@ -652,7 +668,7 @@ final class Controller {
     }
 
     private func pressStop(_ app: DictationApp, pid: pid_t, _ note: String) {
-        if ActiveApp.press(app, pid: pid) {
+        if ActiveApp.press(app.shortcut, pid: pid) {
             trace("\(app.name) · pressed \(app.label) to stop" + note)
             return
         }
@@ -698,6 +714,123 @@ final class Controller {
                 self?.restoreDictationInput(session, tag: tag, notBefore: notBefore, giveUpAt: giveUpAt)
             }
         }
+    }
+
+    // MARK: Sending after a stop
+
+    /// The focused message box, read off the main thread like the rest.
+    private func readMessageBox(_ tag: Int) {
+        guard let session = dictation else { return }
+        let pid = session.pid
+        worker.async {
+            let box = ActiveApp.messageBox(pid)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.dictationTag == tag, self.dictation?.box == nil, let box else { return }
+                self.dictation?.box = box
+                self.trace("\(session.app.name) · message box found" + (box.blank ? " · empty" : ""))
+            }
+        }
+    }
+
+    private func beginSend(_ session: DictationSession) {
+        let name = session.app.name
+        guard session.heard else { releaseMessageBox(session.pid); return }
+        guard let before = session.box else {
+            trace("\(name) · message box not readable · not sending")
+            info = "Stopped in \(name). DiveKey couldn’t read the message box, so press Return to send."
+            releaseMessageBox(session.pid)
+            return
+        }
+        sendTag += 1
+        sending = DictationSend(app: session.app, pid: session.pid, before: before, stopped: now)
+        trace("\(name) · sending when the text is in")
+        info = "Stopped in \(name). Sends when the text is in."
+        watchSend(sendTag)
+    }
+
+    private func watchSend(_ tag: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            guard let self, self.sendTag == tag, let send = self.sending else { return }
+            let app = send.app, pid = send.pid
+            self.worker.async {
+                let recording = ActiveApp.recording(app)
+                let running = ActiveApp.isRunning(pid)
+                let box = running ? ActiveApp.messageBox(pid) : nil
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.sendTag == tag, var send = self.sending else { return }
+                    guard running else { self.endSend(); self.trace("\(app.name) closed · not sending"); return }
+                    let step = send.observe(recording: recording, box: box, at: self.now)
+                    self.sending = send
+                    switch step {
+                    case .wait:
+                        self.watchSend(tag)
+                    case .send:
+                        self.pressSend(send, tag: tag)
+                    case .moved:
+                        self.endSend()
+                        self.trace("\(app.name) · focus left the message box · not sending")
+                        self.info = "Not sent: the cursor left \(app.name)’s message box."
+                        self.update()
+                    case .nothingNew:
+                        self.endSend()
+                        self.trace("\(app.name) · no new text · not sending")
+                        self.info = "Not sent: no new text arrived in \(app.name)’s message box."
+                        self.update()
+                    }
+                }
+            }
+        }
+    }
+
+    private func pressSend(_ send: DictationSend, tag: Int) {
+        let app = send.app
+        guard ActiveApp.press(DictationSend.key, pid: send.pid) else {
+            endSend()
+            trace("\(app.name) · couldn’t press \(DictationSend.key.label)")
+            info = "DiveKey couldn’t press Return. Send the message in \(app.name)."
+            update()
+            return
+        }
+        trace("\(app.name) · pressed \(DictationSend.key.label) to send")
+        info = "Sent in \(app.name). Squeeze again to dictate."
+        update()
+        // Return does nothing while the app is still busy with a reply.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self, self.sendTag == tag else { return }
+            self.worker.async {
+                let box = ActiveApp.messageBox(send.pid)
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.sendTag == tag else { return }
+                    self.endSend()
+                    guard send.unsent(box) else { self.trace("\(app.name) · message sent"); return }
+                    self.trace("\(app.name) · message still in the box after Return")
+                    self.state = "Check \(app.name)"
+                    self.info = "DiveKey pressed Return, but the message is still in \(app.name)’s box."
+                    _ = self.sound("Basso")
+                    self.update()
+                }
+            }
+        }
+    }
+
+    private func cancelSend(_ why: String) {
+        guard let send = sending else { return }
+        trace("\(send.app.name) · send canceled · \(why)")
+        endSend()
+    }
+
+    private func endSend() {
+        guard let send = sending else { return }
+        sending = nil
+        sendTag += 1
+        releaseMessageBox(send.pid)
+    }
+
+    /// Give the app back the accessibility mode it had before DiveKey read
+    /// its message box, unless another dictation still reads it.
+    private func releaseMessageBox(_ pid: pid_t) {
+        guard dictation?.pid != pid, sending?.pid != pid else { return }
+        worker.async { ActiveApp.releaseMessageBox(pid) }
     }
 
     private func releaseDictationInput() {
@@ -1160,6 +1293,7 @@ final class Controller {
         // Skydive and an app's dictation never listen at once, and Skydive
         // starts from the input the person chose.
         if dictating { stopDictation("\(via) · Skydive start") }
+        cancelSend("\(via) · Skydive start")
         releaseDictationInput()
         if let controls = stems.controls {
             guard controls.permitsStart(practice: testOnly, command: command, brief: briefTest) else { return }
@@ -1291,6 +1425,7 @@ final class Controller {
     /// On quit, give back an input that dictation still holds, then wait for
     /// the queued writes.
     func finishInput() {
+        cancelSend("Quit")
         releaseDictationInput()
         voiceInput.finish()
     }
