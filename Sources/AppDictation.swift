@@ -147,6 +147,9 @@ struct DictationApp: Equatable {
     /// ChatGPT's message box does this. Claude's does only behind a flag
     /// DiveKey can't read.
     let sendsWhileDictating: Bool
+    /// The words appear in the message box as they're spoken, so little is
+    /// left to transcribe once the microphone is off. Claude does this.
+    let showsWordsLive: Bool
 
     var key: UInt16 { shortcut.key }
     var modifiers: Modifiers { shortcut.modifiers }
@@ -154,18 +157,18 @@ struct DictationApp: Equatable {
 
     static let claude = DictationApp(name: "Claude", bundle: "com.anthropic.claudefordesktop",
                                      shortcut: KeyChord(key: UInt16(kVK_ANSI_D), modifiers: .command, keyLabel: "D"),
-                                     settings: .claudeConfig, sendsWhileDictating: false)
+                                     settings: .claudeConfig, sendsWhileDictating: false, showsWordsLive: true)
     // The ChatGPT app that includes Codex uses the Codex bundle identifier.
     static let chatGPT = DictationApp(name: "ChatGPT", bundle: "com.openai.codex",
                                       shortcut: KeyChord(key: UInt16(kVK_ANSI_D), modifiers: [.shift, .command], keyLabel: "D"),
-                                      settings: .codexKeybindings, sendsWhileDictating: true)
+                                      settings: .codexKeybindings, sendsWhileDictating: true, showsWordsLive: false)
     static let known = [claude, chatGPT]
     static let dictationCommand = "composer.toggleDictation"
 
     /// The same app pressing another shortcut.
     func pressing(_ chord: KeyChord) -> DictationApp {
         DictationApp(name: name, bundle: bundle, shortcut: chord, settings: settings,
-                     sendsWhileDictating: sendsWhileDictating)
+                     sendsWhileDictating: sendsWhileDictating, showsWordsLive: showsWordsLive)
     }
 
     /// The settings file, from the home folder and the environment. Codex
@@ -291,9 +294,11 @@ struct DictationSession {
 /// Sending the message after a squeeze stopped dictation. Claude and ChatGPT
 /// don't show their message box to other apps, so DiveKey can't see the
 /// transcript arrive. It presses Return once the app's microphone has been
-/// off long enough to transcribe what was said, longer for a longer
-/// dictation.
+/// off long enough to transcribe what was said: briefly in an app that shows
+/// the words as they're spoken, otherwise longer for a longer dictation.
 struct DictationSend {
+    /// The wait in an app that shows the words as they're spoken.
+    static let liveWait = 0.5
     /// The shortest wait after the microphone turns off.
     static let shortestWait = 1.5
     /// Extra wait for each second of dictation.
@@ -318,7 +323,8 @@ struct DictationSend {
         self.app = app
         self.pid = pid
         self.stopped = stopped
-        wait = min(Self.longestWait, Self.shortestWait + Self.waitPerSecond * max(0, spoke))
+        wait = app.showsWordsLive ? Self.liveWait :
+            min(Self.longestWait, Self.shortestWait + Self.waitPerSecond * max(0, spoke))
     }
 
     enum Step: Equatable { case wait, send, micStillOn }

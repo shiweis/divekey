@@ -2707,7 +2707,7 @@ func dictateInClaude(_ c: Controller) {
 }
 
 ActiveApp.reset()
-scenario("a squeeze stop sends the dictated message once the app has had time to transcribe", mode: .toggle) { c in
+scenario("in Claude, a squeeze stop presses Return half a second after its microphone is off", mode: .toggle) { c in
     var sounds = [String]()
     c.sound = { sounds.append($0); return 0.1 }
     c.squeezeTarget = .activeApp
@@ -2718,13 +2718,13 @@ scenario("a squeeze stop sends the dictated message once the app has had time to
     DispatchQueue.advance(0.1)
     expect(!c.dictating && c.sending != nil && ActiveApp.presses == ["⌘D 42", "⌘D 42"])
     expect(c.info.contains("Sends once Claude has the text") && sounds.last == "Pop")
-    // The app takes a moment to close the microphone, then transcribes.
+    // The app takes a moment to close the microphone.
     DispatchQueue.advance(1)
     expect(ActiveApp.presses.count == 2)
     ActiveApp.mic = false
-    DispatchQueue.advance(1.25)
+    DispatchQueue.advance(0.3)
     expect(ActiveApp.presses.count == 2 && c.sending != nil)
-    DispatchQueue.advance(0.9)
+    DispatchQueue.advance(0.7)
     expect(ActiveApp.presses == ["⌘D 42", "⌘D 42", "↩ 42"] && c.sending == nil && c.info.contains("Pressed Return in Claude"))
     expect(c.state == "Dictation off" && sounds.last == "Pop" && c.handsFree)
     DispatchQueue.advance(5)
@@ -2786,29 +2786,39 @@ scenario("only a squeeze stop sends, and a microphone that stays on doesn't", mo
 }
 
 ActiveApp.reset()
-scenario("another squeeze before Return dictates more instead of sending", mode: .toggle) { c in
+scenario("another squeeze before Return dictates more instead of sending") { c in
     c.squeezeTarget = .activeApp
     c.sendDictation = true
-    ActiveApp.front = claudeFront
-    dictateInClaude(c)
-    c.stems.squeezePress()
-    DispatchQueue.advance(0.1)
+    ActiveApp.front = chatGPTFront
+    func dictate() {
+        c.stems.deliver(.next)
+        DispatchQueue.advance(0.1)
+        ActiveApp.mic = true
+        DispatchQueue.advance(1.5)
+        expect(c.dictating)
+    }
+    // ChatGPT stopped by itself just before the squeeze, so Return waits.
+    dictate()
     ActiveApp.mic = false
+    DispatchQueue.advance(0.5)
+    c.stems.deliver(.pause)
+    DispatchQueue.advance(0.1)
+    expect(!c.dictating && c.sending != nil)
     DispatchQueue.advance(1.1)
-    expect(c.sending != nil)
-    dictateInClaude(c)
+    dictate()
     expect(c.sending == nil)
     DispatchQueue.advance(3)
-    expect(c.dictating && !ActiveApp.presses.contains("↩ 42"))
+    expect(c.dictating && !ActiveApp.presses.contains("↩ 43"))
     // Turning the setting off cancels a waiting send too.
-    c.stems.squeezePress()
-    DispatchQueue.advance(0.1)
     ActiveApp.mic = false
+    DispatchQueue.advance(0.5)
+    c.stems.deliver(.pause)
+    DispatchQueue.advance(0.1)
     expect(c.sending != nil)
     c.sendDictation = false
     expect(c.sending == nil)
     DispatchQueue.advance(6)
-    expect(!ActiveApp.presses.contains("↩ 42"))
+    expect(!ActiveApp.presses.contains("↩ 43"))
     c.toggleExclusive()
 }
 

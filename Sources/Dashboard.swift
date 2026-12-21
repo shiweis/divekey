@@ -105,7 +105,7 @@ final class Dashboard: NSView {
         targets.target = app
         targets.action = #selector(App.setSqueezeTarget)
         sendDictation = check("Send when dictation stops", #selector(App.setSendDictation))
-        sendDictation.toolTip = "The stop squeeze sends the message too. ChatGPT gets Return while it dictates and sends once it has the text. Claude gets Return 1.5 to 5 seconds after its microphone turns off. Stopping in the app or with a button never sends."
+        sendDictation.toolTip = "The stop squeeze sends the message too. ChatGPT gets Return while it dictates and sends once it has the text. Claude gets Return half a second after its microphone turns off. Stopping in the app or with a button never sends."
         let choices = NSGridView(views: [
             [Self.text("Gesture", .body), gestures],
             [Self.text("Squeeze starts", .body), targets],
