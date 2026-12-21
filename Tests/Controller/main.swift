@@ -274,9 +274,6 @@ enum ActiveApp {
     /// What the app's settings name. nil means the app's default.
     static var saved: SavedShortcut?
     static var onPress: (() -> Void)?
-    /// The focused message box. nil can't be read.
-    static var box: MessageBox?
-    static var released = [pid_t]()
     static func reset() {
         front = nil
         mic = false
@@ -285,8 +282,6 @@ enum ActiveApp {
         presses = []
         saved = nil
         onPress = nil
-        box = nil
-        released = []
     }
     static func isRunning(_ pid: pid_t) -> Bool { running }
     static func savedShortcut(_ app: DictationApp) -> SavedShortcut { saved ?? .chord(app.shortcut) }
@@ -297,8 +292,7 @@ enum ActiveApp {
         presses.append("\(chord.label) \(pid)")
         return true
     }
-    static func messageBox(_ pid: pid_t) -> MessageBox? { box }
-    static func releaseMessageBox(_ pid: pid_t) { released.append(pid) }
+
 }
 
 func expect(_ result: Bool, line: Int = #line) {
@@ -2701,9 +2695,6 @@ for (saved, detail) in [(SavedShortcut.off, "is off"), (.unsupported("Cmd+K Cmd+
     }
 }
 
-let emptyBox = MessageBox(id: 1, text: "")
-let dictatedBox = MessageBox(id: 1, text: "Book a table for two")
-
 /// Start Claude dictation with a squeeze and let the microphone confirm it.
 func dictateInClaude(_ c: Controller) {
     let before = ActiveApp.presses.count
@@ -2716,112 +2707,97 @@ func dictateInClaude(_ c: Controller) {
 }
 
 ActiveApp.reset()
-scenario("a squeeze stop sends the dictated message once the text is in", mode: .toggle) { c in
+scenario("a squeeze stop sends the dictated message once the app has had time to transcribe", mode: .toggle) { c in
     var sounds = [String]()
     c.sound = { sounds.append($0); return 0.1 }
     c.squeezeTarget = .activeApp
     c.sendDictation = true
     ActiveApp.front = claudeFront
-    ActiveApp.box = emptyBox
     dictateInClaude(c)
     c.stems.squeezePress()
     DispatchQueue.advance(0.1)
     expect(!c.dictating && c.sending != nil && ActiveApp.presses == ["⌘D 42", "⌘D 42"])
-    expect(c.info.contains("Sends when the text is in") && sounds.last == "Pop")
-    // The app closes the microphone, then transcribes.
-    DispatchQueue.advance(0.5)
-    ActiveApp.mic = false
-    DispatchQueue.advance(2)
-    expect(ActiveApp.presses.count == 2 && c.sending != nil)
-    ActiveApp.box = MessageBox(id: 1, text: "Book a table")
-    DispatchQueue.advance(0.5)
-    ActiveApp.box = dictatedBox
-    DispatchQueue.advance(0.5)
+    expect(c.info.contains("Sends once Claude has the text") && sounds.last == "Pop")
+    // The app takes a moment to close the microphone, then transcribes.
+    DispatchQueue.advance(1)
     expect(ActiveApp.presses.count == 2)
-    DispatchQueue.advance(0.8)
-    expect(ActiveApp.presses == ["⌘D 42", "⌘D 42", "↩ 42"] && c.info.contains("Sent in Claude"))
-    ActiveApp.box = emptyBox
-    DispatchQueue.advance(1.1)
-    expect(c.sending == nil && c.state == "Dictation off" && sounds.last == "Pop" && ActiveApp.released.contains(42))
-    expect(c.handsFree)
+    ActiveApp.mic = false
+    DispatchQueue.advance(1.25)
+    expect(ActiveApp.presses.count == 2 && c.sending != nil)
+    DispatchQueue.advance(0.9)
+    expect(ActiveApp.presses == ["⌘D 42", "⌘D 42", "↩ 42"] && c.sending == nil && c.info.contains("Sent in Claude"))
+    expect(c.state == "Dictation off" && sounds.last == "Pop" && c.handsFree)
+    DispatchQueue.advance(5)
+    expect(ActiveApp.presses.count == 3)
     c.toggleExclusive()
 }
 
 ActiveApp.reset()
-scenario("sending only follows a squeeze stop with new text in the same box", mode: .toggle) { c in
+scenario("only a squeeze stop sends, and a microphone that stays on doesn't", mode: .toggle) { c in
     var sounds = [String]()
     c.sound = { sounds.append($0); return 0.1 }
     c.squeezeTarget = .activeApp
     ActiveApp.front = claudeFront
-    ActiveApp.box = emptyBox
     func stopBySqueeze() {
         c.stems.squeezePress()
         DispatchQueue.advance(0.1)
-        ActiveApp.mic = false
         expect(!c.dictating)
     }
     // Off, the default.
     dictateInClaude(c)
     stopBySqueeze()
-    ActiveApp.box = dictatedBox
-    DispatchQueue.advance(3)
+    ActiveApp.mic = false
+    DispatchQueue.advance(6)
     expect(c.sending == nil && !ActiveApp.presses.contains("↩ 42"))
     c.sendDictation = true
-    // Nothing new arrives.
-    ActiveApp.box = emptyBox
-    dictateInClaude(c)
-    stopBySqueeze()
-    DispatchQueue.advance(DictationSend.limit - 1)
-    expect(c.sending != nil)
-    DispatchQueue.advance(1.5)
-    expect(c.sending == nil && c.info.contains("no new text") && !ActiveApp.presses.contains("↩ 42"))
-    // The cursor moves to another box.
-    dictateInClaude(c)
-    stopBySqueeze()
-    ActiveApp.box = MessageBox(id: 2, text: "search")
-    DispatchQueue.advance(1.5)
-    expect(c.sending == nil && c.info.contains("cursor left") && !ActiveApp.presses.contains("↩ 42"))
     // Stop Voice and the app's own stop never send.
-    ActiveApp.box = emptyBox
     dictateInClaude(c)
     c.stop("Button", force: true)
     DispatchQueue.advance(0.1)
     ActiveApp.mic = false
-    ActiveApp.box = dictatedBox
-    DispatchQueue.advance(3)
+    DispatchQueue.advance(6)
     expect(c.sending == nil && !ActiveApp.presses.contains("↩ 42"))
-    ActiveApp.box = emptyBox
     dictateInClaude(c)
     ActiveApp.mic = false
     DispatchQueue.advance(2.5)
     expect(!c.dictating && c.sending == nil)
-    ActiveApp.box = dictatedBox
-    DispatchQueue.advance(3)
+    DispatchQueue.advance(6)
     expect(!ActiveApp.presses.contains("↩ 42"))
-    // A box DiveKey can't read: no send, and the person is told.
-    ActiveApp.box = nil
+    // The app ignores the stop and keeps its microphone on.
     dictateInClaude(c)
     stopBySqueeze()
-    expect(c.sending == nil && c.info.contains("couldn’t read the message box"))
-    expect(!sounds.contains("Basso"))
+    expect(c.sending != nil && ActiveApp.presses.last == "⌘D 42")
+    DispatchQueue.advance(DictationSend.micLimit - 0.5)
+    expect(c.sending != nil)
+    DispatchQueue.advance(1)
+    expect(c.sending == nil && c.info.contains("microphone stayed on") && !ActiveApp.presses.contains("↩ 42"))
+    // A stop DiveKey couldn't press doesn't send either.
+    ActiveApp.mic = false
+    DispatchQueue.advance(2)
+    dictateInClaude(c)
+    ActiveApp.pressWorks = false
+    stopBySqueeze()
+    expect(c.sending == nil && c.state == "Check Claude")
+    ActiveApp.pressWorks = true
+    ActiveApp.mic = false
+    DispatchQueue.advance(6)
+    expect(!ActiveApp.presses.contains("↩ 42") && sounds.last == "Basso")
     c.toggleExclusive()
 }
 
 ActiveApp.reset()
-scenario("another squeeze before the text arrives dictates more instead of sending", mode: .toggle) { c in
+scenario("another squeeze before Return dictates more instead of sending", mode: .toggle) { c in
     c.squeezeTarget = .activeApp
     c.sendDictation = true
     ActiveApp.front = claudeFront
-    ActiveApp.box = emptyBox
     dictateInClaude(c)
     c.stems.squeezePress()
     DispatchQueue.advance(0.1)
     ActiveApp.mic = false
-    DispatchQueue.advance(1.5)
+    DispatchQueue.advance(1.1)
     expect(c.sending != nil)
     dictateInClaude(c)
     expect(c.sending == nil)
-    ActiveApp.box = dictatedBox
     DispatchQueue.advance(3)
     expect(c.dictating && !ActiveApp.presses.contains("↩ 42"))
     // Turning the setting off cancels a waiting send too.
@@ -2831,31 +2807,8 @@ scenario("another squeeze before the text arrives dictates more instead of sendi
     expect(c.sending != nil)
     c.sendDictation = false
     expect(c.sending == nil)
-    DispatchQueue.advance(3)
+    DispatchQueue.advance(6)
     expect(!ActiveApp.presses.contains("↩ 42"))
-    c.toggleExclusive()
-}
-
-ActiveApp.reset()
-scenario("a message still in the box after Return warns") { c in
-    var sounds = [String]()
-    c.sound = { sounds.append($0); return 0.1 }
-    c.squeezeTarget = .activeApp
-    c.sendDictation = true
-    ActiveApp.front = claudeFront
-    ActiveApp.box = emptyBox
-    c.stems.deliver(.next)
-    DispatchQueue.advance(0.1)
-    ActiveApp.mic = true
-    DispatchQueue.advance(1.5)
-    c.stems.deliver(.pause)
-    DispatchQueue.advance(0.1)
-    ActiveApp.mic = false
-    ActiveApp.box = dictatedBox
-    DispatchQueue.advance(1.5)
-    expect(ActiveApp.presses.last == "↩ 42")
-    DispatchQueue.advance(1.1)
-    expect(c.sending == nil && c.state == "Check Claude" && sounds.last == "Basso" && c.info.contains("still in Claude"))
     c.toggleExclusive()
 }
 

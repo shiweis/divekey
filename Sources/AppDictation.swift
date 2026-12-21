@@ -242,8 +242,6 @@ struct DictationSession {
     let started: Double
     private(set) var heard = false
     private var quietReads = 0
-    /// The focused message box near the start, for sending after the stop.
-    var box: MessageBox?
 
     init(app: DictationApp, pid: pid_t, started: Double) {
         self.app = app
@@ -284,72 +282,46 @@ struct DictationSession {
     }
 }
 
-/// The message box that has the keyboard focus in a dictation app. DiveKey
-/// keeps a fingerprint of the text, never the text, so it can tell when a
-/// transcript lands without holding on to what was said.
-struct MessageBox: Equatable {
-    /// The same box reads with the same id while it exists.
-    let id: Int
-    let fingerprint: Int
-    let blank: Bool
-
-    init(id: Int, text: String) {
-        self.id = id
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        fingerprint = trimmed.hashValue
-        blank = trimmed.isEmpty
-    }
-}
-
-/// Sending the message after a squeeze stopped dictation. DiveKey presses
-/// Return only once the app's microphone is off and the message box holds
-/// new text that has stopped changing, so it never sends an empty box or
-/// one the transcript hasn't reached yet.
+/// Sending the message after a squeeze stopped dictation. Claude and ChatGPT
+/// don't show their message box to other apps, so DiveKey can't see the
+/// transcript arrive. It presses Return once the app's microphone has been
+/// off long enough to transcribe what was said, longer for a longer
+/// dictation.
 struct DictationSend {
-    /// New text must hold still this long before Return.
-    static let settle = 0.75
-    /// No new text this long after the stop means there is nothing to send.
-    static let limit = 15.0
-    /// Return, which sends in Claude and ChatGPT.
+    /// The shortest wait after the microphone turns off.
+    static let shortestWait = 1.5
+    /// Extra wait for each second of dictation.
+    static let waitPerSecond = 0.05
+    static let longestWait = 5.0
+    /// A microphone still on this long after the stop means it didn't stop.
+    static let micLimit = 8.0
+    /// Return, which sends in Claude and in ChatGPT's default settings.
     static let key = KeyChord(key: UInt16(kVK_Return), modifiers: [], keyLabel: "↩")
 
     let app: DictationApp
     let pid: pid_t
-    /// The box as it was when dictation started.
-    let before: MessageBox
     let stopped: Double
-    private(set) var landed: MessageBox?
-    private var landedAt = 0.0
+    /// How long to wait once the microphone is off.
+    let wait: Double
+    private(set) var quietSince: Double?
 
-    init(app: DictationApp, pid: pid_t, before: MessageBox, stopped: Double) {
+    init(app: DictationApp, pid: pid_t, spoke: Double, stopped: Double) {
         self.app = app
         self.pid = pid
-        self.before = before
         self.stopped = stopped
+        wait = min(Self.longestWait, Self.shortestWait + Self.waitPerSecond * max(0, spoke))
     }
 
-    enum Step: Equatable { case wait, send, moved, nothingNew }
+    enum Step: Equatable { case wait, send, micStillOn }
 
-    /// One reading of the microphone and the focused box. A nil box couldn't
-    /// be read, and DiveKey keeps trying until the limit.
-    mutating func observe(recording: Bool?, box: MessageBox?, at time: Double) -> Step {
-        if let box, box.id != before.id { return .moved }
-        if let box, recording == false, !box.blank, box.fingerprint != before.fingerprint {
-            if box != landed {
-                landed = box
-                landedAt = time
-            } else if time - landedAt >= Self.settle {
-                return .send
-            }
-        } else {
-            landed = nil
+    /// One reading of the app's microphone. nil means it couldn't be read.
+    mutating func observe(recording: Bool?, at time: Double) -> Step {
+        if recording == false {
+            let since = quietSince ?? time
+            quietSince = since
+            return time - since >= wait ? .send : .wait
         }
-        return time - stopped >= Self.limit ? .nothingNew : .wait
-    }
-
-    /// Whether the text Return should have sent is still in the box.
-    func unsent(_ box: MessageBox?) -> Bool {
-        guard let box, let landed else { return false }
-        return box.id == landed.id && box.fingerprint == landed.fingerprint
+        if recording == true { quietSince = nil }
+        return time - stopped >= Self.micLimit ? .micStillOn : .wait
     }
 }

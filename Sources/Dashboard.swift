@@ -105,7 +105,7 @@ final class Dashboard: NSView {
         targets.target = app
         targets.action = #selector(App.setSqueezeTarget)
         sendDictation = check("Send when dictation stops", #selector(App.setSendDictation))
-        sendDictation.toolTip = "After a squeeze stops dictation, DiveKey waits until the text is in the message box, then presses Return. Stopping in the app or with a button never sends."
+        sendDictation.toolTip = "After a squeeze stops dictation, DiveKey waits for the app’s microphone to turn off and gives it 1.5 to 5 seconds to transcribe, then presses Return. Another squeeze in that time keeps dictating. Stopping in the app or with a button never sends."
         let choices = NSGridView(views: [
             [Self.text("Gesture", .body), gestures],
             [Self.text("Squeeze starts", .body), targets],
