@@ -2033,8 +2033,10 @@ scenario("only a matched squeeze gives immediate feedback while connecting", mod
 for path in ["dimmed", "undimmed", "unavailable", "Mac mic", "Bluetooth stop", "quiet", "unverified"] {
     let macMic = path == "Mac mic" ? TestMicrophone() : nil
     let dim = path != "undimmed"
+    // The quiet path runs long enough to see the low gain renewed once more
+    // when media audio returns to the AirPods.
     scenario("rising cue after Connecting · " + path, mode: .toggle,
-             dimCycles: dim ? 1 : 0, microphone: macMic) { c in
+             dimCycles: dim ? (path == "quiet" ? 2 : 1) : 0, microphone: macMic) { c in
         var sounds = [String]()
         c.sound = { sounds.append($0); return 0.365 }
         c.lowerAudio = dim
@@ -2064,7 +2066,7 @@ for path in ["dimmed", "undimmed", "unavailable", "Mac mic", "Bluetooth stop", "
         // After a squeeze the switch to call audio is still to come, so the
         // cue waits longer for it. Without the log stream no signal can come.
         // A session that already ended has no cue left to wait for.
-        let short = ["unavailable", "Bluetooth stop", "quiet"].contains(path)
+        let short = ["unavailable", "Bluetooth stop"].contains(path)
         let patience = short ? CallAudioCue.patience : CallAudioCue.squeezePatience
         DispatchQueue.advance(patience - 0.03)
         // The AirPods cue is still pending just before the wait runs out.
