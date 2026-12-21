@@ -2063,7 +2063,9 @@ for path in ["dimmed", "undimmed", "unavailable", "Mac mic", "Bluetooth stop", "
         }
         // After a squeeze the switch to call audio is still to come, so the
         // cue waits longer for it. Without the log stream no signal can come.
-        let patience = path == "unavailable" ? CallAudioCue.patience : CallAudioCue.squeezePatience
+        // A session that already ended has no cue left to wait for.
+        let short = ["unavailable", "Bluetooth stop", "quiet"].contains(path)
+        let patience = short ? CallAudioCue.patience : CallAudioCue.squeezePatience
         DispatchQueue.advance(patience - 0.03)
         // The AirPods cue is still pending just before the wait runs out.
         expect(sounds.contains("Tink") == (macMic != nil))
