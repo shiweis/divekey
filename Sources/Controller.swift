@@ -489,12 +489,13 @@ final class Controller {
         }
     }
 
-    /// AirPods that record switch to call audio. A squeeze then arrives as a
-    /// mute press, which macOS also tries on an app that can't be muted from
-    /// AirPods, and shows "Cannot control mic". The Mac's microphone keeps the
-    /// AirPods in media audio. Without it, dictation uses the current input.
+    /// With Use the Mac's microphone on, dictation borrows it too. AirPods
+    /// that record switch to call audio, where a squeeze arrives as a mute
+    /// press that macOS also tries on an app that can't be muted from AirPods,
+    /// showing "Cannot control mic". The Mac's microphone keeps the AirPods in
+    /// media audio. If it can't be selected, dictation uses the current input.
     private func selectDictationInput(_ tag: Int, then press: @escaping () -> Void) {
-        if dictationInput || !stems.airPodsInputSelected {
+        if dictationInput || !useMacMicrophone {
             dictationInputTag += 1 // Keeps an input still held from the last dictation.
             press()
             return
