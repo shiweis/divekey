@@ -565,6 +565,7 @@ final class Controller {
         if !dictationInput, stems.airPodsInputSelected, let output = StemInput.airPodsOutputID, cuesEnabled() {
             dictationCue = CallAudioCue(output: output)
         }
+        captureMediaLevel()
         guard ActiveApp.press(app.shortcut, pid: pid) else {
             endDictation("Check \(app.name)", cue: "Basso", info: "DiveKey couldn’t press \(app.label) in \(app.name).")
             return
@@ -636,21 +637,35 @@ final class Controller {
         }
     }
 
-    /// The rising chime. With the AirPods as the microphone it waits for
-    /// Bluetooth call audio, as a Skydive start does, so the switch doesn't
-    /// swallow it.
+    /// Lower other audio, then the rising chime, as a Skydive start does.
+    /// With the AirPods as the microphone the chime also waits for Bluetooth
+    /// call audio, so the switch doesn't swallow it.
     private func dictationStartCue(_ name: String, tag: Int) {
-        guard let cue = dictationCue else {
-            if sound("Tink") > 0 { trace("Start cue · \(name) microphone on") }
-            return
+        // Take over any unfinished fade without a full-volume spike.
+        audioGeneration += 1
+        var dimmed = false
+        if lowerAudio, let device = stems.armedOutput,
+           let message = ducking.lower(on: device, strength: dimmingStrength) {
+            trace(message)
+            dimmed = ducking.canFade
         }
-        cue.voiceReady(after: 0) { [weak self, weak cue] signaled in
-            guard let self, let cue, self.dictationCue === cue else { return }
-            self.dictationCue = nil
-            guard self.dictationTag == tag, self.dictating, StemInput.airPodsOutputID == cue.output else { return }
-            if self.sound("Tink") > 0 {
-                self.trace("Start cue · \(name) · " + (signaled ? "Bluetooth call audio" : "AirPods timeout"))
+        if !dimmed { restoreAudio() }
+        let delay = dimmed ? AudioDucking.attenuationRamp + 0.02 : 0
+        let play: (String) -> Void = { [weak self] reason in
+            guard let self, self.dictationTag == tag, self.dictating else { return }
+            if self.sound("Tink") > 0 { self.trace("Start cue · \(name) · " + reason) }
+        }
+        if let cue = dictationCue {
+            cue.voiceReady(after: delay) { [weak self, weak cue] signaled in
+                guard let self, let cue, self.dictationCue === cue else { return }
+                self.dictationCue = nil
+                guard StemInput.airPodsOutputID == cue.output else { return }
+                play(signaled ? "Bluetooth call audio" : "AirPods timeout")
             }
+        } else if dimmed {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { play("after dimming") }
+        } else {
+            play("microphone on")
         }
     }
 
@@ -691,7 +706,7 @@ final class Controller {
         trace("\(session.app.name) dictation ended · \(info)")
         state = title
         self.info = info
-        _ = sound(cue)
+        stopCue(cue, afterVoice: true)
         update()
     }
 
@@ -708,7 +723,7 @@ final class Controller {
         trace("\(app.name) dictation stop · \(via)")
         state = "Dictation off"
         info = "Stopped in \(app.name). Squeeze again to dictate."
-        _ = sound("Pop")
+        stopCue("Pop", afterVoice: true)
         if sends && !native { beginSend(session) }
         update()
         restoreDictationInput(session)
