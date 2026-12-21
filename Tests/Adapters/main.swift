@@ -348,4 +348,33 @@ test("the badge moves to the left end when the right side is off screen") {
     expect(frame.maxX == 1214 && frame.minY == 879)
 }
 
+test("the dictation app's frontmost ordinary window is the badge's anchor") {
+    func info(_ id: Int, pid: Int32, _ rect: CGRect, layer: Int = 0, onscreen: Bool = true) -> [String: Any] {
+        [kCGWindowNumber as String: NSNumber(value: id), kCGWindowOwnerPID as String: NSNumber(value: pid),
+         kCGWindowLayer as String: NSNumber(value: layer), kCGWindowIsOnscreen as String: NSNumber(value: onscreen),
+         kCGWindowAlpha as String: NSNumber(value: 1.0), kCGWindowBounds as String: rect.dictionaryRepresentation]
+    }
+    let chat = CGRect(x: 200, y: 100, width: 800, height: 600)
+    let windows = [info(1, pid: 42, CGRect(x: 0, y: 0, width: 1470, height: 33), layer: 25), // A status item.
+                   info(2, pid: 42, CGRect(x: 300, y: 200, width: 180, height: 40)),           // A tooltip.
+                   info(3, pid: 99, CGRect(x: 0, y: 33, width: 1470, height: 900)),            // Another app.
+                   info(4, pid: 42, chat, onscreen: false),
+                   info(5, pid: 42, chat),
+                   info(6, pid: 42, CGRect(x: 50, y: 50, width: 900, height: 700))]
+    let found = AppWindow.front(of: 42, in: windows)
+    expect(found == SkydivePanel.Location(window: 5, bounds: chat, panel: chat, layer: 0))
+    expect(AppWindow.front(of: 7, in: windows) == nil)
+}
+
+test("the badge sits outside the app window's lower right edge, or inside when there is no room") {
+    let screen = CGRect(x: 0, y: 70, width: 1470, height: 853) // Without the Dock and the menu bar.
+    // The window spans y 256…856 from the bottom.
+    let free = AppWindow.badgeFrame(on: CGRect(x: 200, y: 100, width: 800, height: 600), primaryHeight: 956, screens: [screen])
+    expect(free == CGRect(x: 1006, y: 286, width: 28, height: 28))
+    let right = AppWindow.badgeFrame(on: CGRect(x: 660, y: 100, width: 800, height: 600), primaryHeight: 956, screens: [screen])
+    expect(right == CGRect(x: 626, y: 286, width: 28, height: 28))
+    let filled = AppWindow.badgeFrame(on: CGRect(x: 0, y: 33, width: 1470, height: 853), primaryHeight: 956, screens: [screen])
+    expect(filled == CGRect(x: 1430, y: 100, width: 28, height: 28))
+}
+
 print("Passed \(passed) Skydive, AirPods and update adapter tests.")

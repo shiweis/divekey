@@ -171,7 +171,7 @@ final class Dashboard: NSView {
             [key("Task limit:"), Self.column([Self.row([taskLimit, taskMinutes, taskStepper, taskUnits], spacing: 4),
                                               Self.indent(taskHint)], spacing: 2)],
             [key("General:"), Self.column([login, Self.indent(loginNote), floating, Self.indent(Self.text(
-                "A small D next to Skydive’s floating panel, for when the menu bar icon is hidden. Click it to open DiveKey.",
+                "A small D next to Skydive’s floating panel, or on the window of the app you dictate into, for when the menu bar icon is hidden. Click it to open DiveKey.",
                 .caption, width: Self.field - 20, lines: 3))], spacing: 2)]
         ])
         settings.column(at: 0).xPlacement = .trailing

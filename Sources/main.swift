@@ -316,6 +316,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func render() {
         guard panel.contentView === ui else { return }
         ui.render(c, item: item)
+        // The badge sits where a squeeze goes. A dry run never dictates.
+        floating.followsApps = c.squeezeTarget == .activeApp && !c.testOnly
+        floating.dictating = c.dictation?.pid
         if let badge = ui.badge { floating.show(badge) }
     }
     @objc func setPractice() {

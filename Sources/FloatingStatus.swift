@@ -3,6 +3,9 @@ import AppKit
 /// A small DiveKey badge beside Skydive's floating panel, for when the menu
 /// bar icon is hidden behind the notch. It follows the panel, hides when the
 /// panel is gone and opens DiveKey when clicked. It never takes focus.
+///
+/// When a squeeze dictates into the app in front, the badge sits on that
+/// app's window instead, so it shows where the squeeze goes.
 final class FloatingStatus {
     struct Look: Equatable {
         var symbol: String? // nil draws the DiveKey mark.
@@ -21,6 +24,31 @@ final class FloatingStatus {
             if enabled { stale = true; check() } else { stop() }
         }
     }
+
+    /// Whether a squeeze starts dictation in the app in front, when that app
+    /// has its own dictation.
+    var followsApps = false {
+        didSet { if followsApps != oldValue { retarget() } }
+    }
+    /// The app DiveKey is dictating into, whichever app is in front.
+    var dictating: pid_t? {
+        didSet { if dictating != oldValue { retarget() } }
+    }
+
+    /// What the badge sits beside.
+    private enum Anchor: Equatable {
+        case skydive(pid_t)
+        case app(pid_t)
+    }
+    private var wanted: Anchor? {
+        if let dictating { return .app(dictating) }
+        if followsApps, let front = ActiveApp.front, DictationApp.matching(front.bundle) != nil {
+            return .app(front.pid)
+        }
+        return Sky.running.map { .skydive($0.processIdentifier) }
+    }
+    /// The anchor `location` belongs to.
+    private var anchor: Anchor?
 
     private let window: NSPanel
     private let badge = Badge(frame: NSRect(x: 0, y: 0, width: SkydivePanel.badgeSize, height: SkydivePanel.badgeSize))
@@ -55,13 +83,16 @@ final class FloatingStatus {
             self?.stale = true
             self?.check()
         }
-        // While Skydive is closed nothing polls. Its launch wakes the check.
+        // While Skydive is closed nothing polls. Its launch wakes the check,
+        // and so does any app coming to the front while squeezes dictate.
         let workspace = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification,
                      NSWorkspace.didActivateApplicationNotification] {
             workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                 let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-                guard let self, app?.bundleIdentifier == Sky.bundle else { return }
+                guard let self else { return }
+                let activated = note.name == NSWorkspace.didActivateApplicationNotification
+                guard app?.bundleIdentifier == Sky.bundle || (activated && self.followsApps) else { return }
                 self.stale = true
                 self.misses = 0
                 self.schedule(note.name == NSWorkspace.didLaunchApplicationNotification ? 1 : 0.1)
@@ -83,10 +114,18 @@ final class FloatingStatus {
         schedule(0.3)
     }
 
+    private func retarget() {
+        guard enabled else { return }
+        stale = true
+        misses = 0
+        check()
+    }
+
     private func stop() {
         timer?.invalidate()
         timer = nil
         location = nil
+        anchor = nil
         stale = true
         misses = 0
         window.orderOut(nil)
@@ -95,27 +134,42 @@ final class FloatingStatus {
     /// The window server knows where the launcher window is without asking
     /// Skydive, so the check every two seconds is cheap. Accessibility reads
     /// happen only when the window appears, moves or changes size, or when
-    /// DiveKey's status changes.
+    /// DiveKey's status changes. An app's window comes from the window server
+    /// alone, so each check looks for it again: its front window can change.
     private func check() {
         guard enabled else { return }
-        guard let pid = Sky.running?.processIdentifier else {
+        guard let target = wanted else {
             timer?.invalidate()
             location = nil
+            anchor = nil
             window.orderOut(nil)
             return
         }
-        if !stale, let location, SkydivePanel.bounds(of: location.window) == location.bounds {
+        if target != anchor {
+            anchor = target
+            location = nil
+            stale = true
+            window.orderOut(nil)
+        }
+        if case .skydive = target, !stale, let location,
+           SkydivePanel.bounds(of: location.window) == location.bounds {
             schedule(2)
             return
         }
         guard !searching else { return }
         searching = true
         queue.async { [weak self] in
-            let found = SkydivePanel.locate(pid)
+            let found: SkydivePanel.Location?
+            switch target {
+            case .skydive(let pid): found = SkydivePanel.locate(pid)
+            case .app(let pid): found = AppWindow.locate(pid)
+            }
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.searching = false
                 guard self.enabled else { return }
+                // The target changed while this search ran.
+                guard target == self.anchor else { self.check(); return }
                 let moved = found != self.location
                 self.location = found
                 self.stale = moved
@@ -123,7 +177,10 @@ final class FloatingStatus {
                 self.place()
                 // Follow a drag or an animation closely until it settles. Look
                 // for a missing panel less and less often, up to every 10 s.
-                self.schedule(found == nil ? min(10, Double(1 << min(self.misses, 4))) : (moved ? 0.15 : 2))
+                // An app's window costs no Accessibility read, so keep to 2 s.
+                var wait = min(10, Double(1 << min(self.misses, 4)))
+                if case .app = target { wait = min(wait, 2) }
+                self.schedule(found == nil ? wait : (moved ? 0.15 : 2))
             }
         }
     }
@@ -138,13 +195,20 @@ final class FloatingStatus {
     }
 
     private func place() {
-        guard enabled, let location, look != nil,
+        guard enabled, let anchor, let location, look != nil,
               let primary = NSScreen.screens.first?.frame.height else {
             window.orderOut(nil)
             return
         }
-        let frame = SkydivePanel.badgeFrame(beside: location.panel, primaryHeight: primary,
-                                            screens: NSScreen.screens.map(\.frame))
+        let frame: NSRect
+        switch anchor {
+        case .skydive:
+            frame = SkydivePanel.badgeFrame(beside: location.panel, primaryHeight: primary,
+                                                screens: NSScreen.screens.map(\.frame))
+        case .app:
+            frame = AppWindow.badgeFrame(on: location.panel, primaryHeight: primary,
+                                         screens: NSScreen.screens.map(\.visibleFrame))
+        }
         // Stay just above Skydive's panel so its backdrop never covers the badge.
         let layer = min(max(location.layer + 1, NSWindow.Level.statusBar.rawValue), NSWindow.Level(rawValue: 200).rawValue)
         if window.level.rawValue != layer { window.level = NSWindow.Level(rawValue: layer) }
