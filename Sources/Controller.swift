@@ -179,9 +179,10 @@ final class Controller {
         trace(airPodsFade?.initial == nil ? "AirPods · media level unavailable" : "AirPods · media level saved")
     }
 
-    private func watchCallAudio() {
+    private func watchCallAudio(afterSqueeze: Bool = false) {
         guard callCue == nil, let output = airPodsAtStart, cuesEnabled() else { return }
-        callCue = CallAudioCue(output: output)
+        callCue = CallAudioCue(output: output,
+                               patience: afterSqueeze ? CallAudioCue.squeezePatience : CallAudioCue.patience)
     }
 
     private func startCue() {
@@ -583,7 +584,7 @@ final class Controller {
         // Read the route before the app can start switching Bluetooth modes.
         dictationCue = nil
         if !dictationInput, stems.airPodsInputSelected, let output = StemInput.airPodsOutputID, cuesEnabled() {
-            dictationCue = CallAudioCue(output: output)
+            dictationCue = CallAudioCue(output: output, patience: CallAudioCue.squeezePatience)
         }
         captureMediaLevel()
         guard ActiveApp.press(app.shortcut, pid: pid) else {
@@ -1431,7 +1432,9 @@ final class Controller {
         if command != nil, sound("Accepted") > 0 { trace("Squeeze cue · starting voice") }
         // Read the route before Skydive can start switching Bluetooth modes.
         airPodsAtStart = !useMacMicrophone && stems.airPodsInputSelected ? StemInput.airPodsOutputID : nil
-        if cold { watchCallAudio() }
+        // A squeeze start always has the switch to call audio ahead of it,
+        // whether or not Skydive shows Connecting on the way.
+        if cold || command != nil { watchCallAudio(afterSqueeze: command != nil) }
         captureMediaLevel()
         update()
         if brief {
