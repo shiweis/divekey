@@ -64,7 +64,8 @@ final class Controller {
     private var dictationInput = false
     private var dictationInputTag = 0
     /// Controls → Send when dictation stops: after a squeeze stops dictation,
-    /// press Return once the app has had time to transcribe.
+    /// press Return once the app has had time to transcribe. The app turns
+    /// it on at first launch, so dictating and sending need no keyboard.
     var sendDictation = false {
         didSet { if !sendDictation { cancelSend("Send when dictation stops off") } }
     }

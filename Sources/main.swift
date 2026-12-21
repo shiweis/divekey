@@ -59,6 +59,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.contentView = ui
         // Defaults for a first launch. Saved choices always win.
         prefs.register(defaults: ["lowerAudio": true, "resumeOnReturn": true, "askOnConnect": true, "floatingStatus": true,
+                                  "sendDictation": true,
                                   "dimmingStrength": DimmingStrength.medium.rawValue,
                                   "stemMode": StemMode.standard.rawValue])
         prefs.removeObject(forKey: "live") // Dry run is never remembered.
