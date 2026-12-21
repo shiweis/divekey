@@ -273,6 +273,7 @@ enum ActiveApp {
     static var presses = [String]()
     /// What the app's settings name. nil means the app's default.
     static var saved: SavedShortcut?
+    static var onPress: (() -> Void)?
     static func reset() {
         front = nil
         mic = false
@@ -280,12 +281,14 @@ enum ActiveApp {
         pressWorks = true
         presses = []
         saved = nil
+        onPress = nil
     }
     static func isRunning(_ pid: pid_t) -> Bool { running }
     static func savedShortcut(_ app: DictationApp) -> SavedShortcut { saved ?? .chord(app.shortcut) }
     static func recording(_ app: DictationApp) -> Bool? { mic }
     static func press(_ app: DictationApp, pid: pid_t) -> Bool {
         guard pressWorks else { return false }
+        onPress?()
         presses.append("\(app.label) \(pid)")
         return true
     }
@@ -2583,6 +2586,61 @@ for quits in [false, true] {
             expect(!c.dictating && ActiveApp.presses.count == 2)
         }
     }
+}
+
+let dictationMic = TestMicrophone()
+ActiveApp.reset()
+scenario("dictation records from the Mac's microphone while the AirPods are the input",
+         mode: .toggle, microphone: dictationMic) { c in
+    c.useMacMicrophone = false // That setting is Skydive's. Dictation switches either way.
+    c.squeezeTarget = .activeApp
+    ActiveApp.front = claudeFront
+    ActiveApp.onPress = { expect(dictationMic.defaultInputUID == "mac") }
+    c.stems.squeezePress()
+    DispatchQueue.advance(0.1)
+    expect(c.dictating && ActiveApp.presses == ["⌘D 42"] && dictationMic.writes == ["mac"])
+    ActiveApp.mic = true
+    DispatchQueue.advance(0.5)
+    expect(panel(c).title == "Dictating in Claude")
+    // The input comes back only after the app closes the Mac's microphone.
+    c.stems.squeezePress()
+    DispatchQueue.advance(0.5)
+    expect(!c.dictating && ActiveApp.presses.count == 2 && dictationMic.defaultInputUID == "mac")
+    ActiveApp.mic = false
+    DispatchQueue.advance(0.5)
+    expect(dictationMic.defaultInputUID == "airpods" && dictationMic.writes == ["mac", "airpods"])
+    // A start the microphone never confirms gives it back when it's called off.
+    DispatchQueue.advance(1)
+    c.stems.squeezePress()
+    DispatchQueue.advance(4.5)
+    expect(c.dictating && dictationMic.defaultInputUID == "mac")
+    DispatchQueue.advance(1)
+    expect(!c.dictating && c.state == "Check Claude" && dictationMic.defaultInputUID == "airpods")
+    expect(dictationMic.writes == ["mac", "airpods", "mac", "airpods"] && ActiveApp.presses.count == 3)
+    c.toggleExclusive()
+}
+
+let handoffMic = TestMicrophone()
+ActiveApp.reset()
+scenario("starting Skydive stops dictation and gives its input back first",
+         mode: .toggle, dimCycles: 1, microphone: handoffMic) { c in
+    c.squeezeTarget = .activeApp
+    ActiveApp.front = chatGPTFront
+    c.stems.squeezePress()
+    DispatchQueue.advance(0.1)
+    ActiveApp.mic = true
+    DispatchQueue.advance(0.5)
+    expect(c.dictating && handoffMic.writes == ["mac"])
+    c.start("Keyboard")
+    DispatchQueue.advance(0.5)
+    expect(!c.dictating && ActiveApp.presses == ["⇧⌘D 43", "⇧⌘D 43"])
+    // Skydive borrows the Mac's microphone itself, from the restored input.
+    expect(c.phase == .live && Sky.presses == [true] && handoffMic.writes == ["mac", "airpods", "mac"])
+    ActiveApp.mic = false
+    c.stop("Button")
+    DispatchQueue.advance(3)
+    expect(!c.hasSession && handoffMic.writes == ["mac", "airpods", "mac", "airpods"])
+    c.toggleExclusive()
 }
 
 ActiveApp.reset()

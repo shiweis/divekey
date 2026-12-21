@@ -59,6 +59,10 @@ final class Controller {
     private(set) var dictation: DictationSession?
     var dictating: Bool { dictation != nil }
     private var dictationTag = 0
+    /// Dictation switched the default input to the Mac's microphone and owes
+    /// the previous one back. The tag cancels a pending restore.
+    private var dictationInput = false
+    private var dictationInputTag = 0
     private var pendingReturn: AirPodsReturn?
     var waitingForAirPods: Bool { pendingReturn != nil }
     var resumeOnReturn = false {
@@ -481,14 +485,42 @@ final class Controller {
                 self.stopDictation(via)
                 return
             }
-            guard ActiveApp.press(app, pid: pid) else {
-                self.endDictation("Check \(app.name)", cue: "Basso",
-                                  info: "DiveKey couldn’t press \(app.label) in \(app.name).")
-                return
-            }
-            self.trace("\(app.name) · pressed \(app.label)")
-            self.watchDictation(tag, after: 0.25)
+            self.selectDictationInput(tag) { [weak self] in self?.pressStart(app, pid: pid, tag: tag) }
         }
+    }
+
+    /// AirPods that record switch to call audio. A squeeze then arrives as a
+    /// mute press, which macOS also tries on an app that can't be muted from
+    /// AirPods, and shows "Cannot control mic". The Mac's microphone keeps the
+    /// AirPods in media audio. Without it, dictation uses the current input.
+    private func selectDictationInput(_ tag: Int, then press: @escaping () -> Void) {
+        if dictationInput || !stems.airPodsInputSelected {
+            dictationInputTag += 1 // Keeps an input still held from the last dictation.
+            press()
+            return
+        }
+        dictationInput = true
+        trace("Mac microphone · selecting input for dictation")
+        voiceInput.select { [weak self] uid in
+            guard let self else { return }
+            if let uid, self.voiceInput.isCurrent(uid) {
+                self.trace("Mac microphone · default input confirmed")
+            } else {
+                self.trace("Mac microphone · unavailable · dictating with the current input")
+                self.releaseDictationInput()
+            }
+            guard self.dictationTag == tag, self.dictating else { self.releaseDictationInput(); return }
+            press()
+        }
+    }
+
+    private func pressStart(_ app: DictationApp, pid: pid_t, tag: Int) {
+        guard ActiveApp.press(app, pid: pid) else {
+            endDictation("Check \(app.name)", cue: "Basso", info: "DiveKey couldn’t press \(app.label) in \(app.name).")
+            return
+        }
+        trace("\(app.name) · pressed \(app.label)")
+        watchDictation(tag, after: 0.25)
     }
 
     /// The app with the dictation shortcut its settings name, or nil, with a
@@ -586,6 +618,7 @@ final class Controller {
 
     private func endDictation(_ title: String, cue: String, info: String) {
         guard let session = closeDictation() else { return }
+        restoreDictationInput(session)
         trace("\(session.app.name) dictation ended · \(info)")
         state = title
         self.info = info
@@ -602,6 +635,7 @@ final class Controller {
         info = "Stopped in \(app.name). Squeeze again to dictate."
         _ = sound("Pop")
         update()
+        restoreDictationInput(session)
         readDictation(app, pid: session.pid) { [weak self] recording, running in
             guard let self else { return }
             guard running else { self.trace("\(app.name) closed · nothing pressed"); return }
@@ -640,6 +674,36 @@ final class Controller {
                 else { self.watchLateStart(session, tag: tag) }
             }
         }
+    }
+
+    /// Give the previous input back once the app has closed the Mac's
+    /// microphone, so a recording still running doesn't follow the default
+    /// input to the AirPods. A stop before the start was confirmed waits out
+    /// a late start too.
+    private func restoreDictationInput(_ session: DictationSession) {
+        guard dictationInput else { return }
+        let notBefore = session.heard ? now : session.started + DictationSession.confirmLimit
+        restoreDictationInput(session, tag: dictationInputTag, notBefore: notBefore, giveUpAt: now + 8)
+    }
+
+    private func restoreDictationInput(_ session: DictationSession, tag: Int, notBefore: Double, giveUpAt: Double) {
+        readDictation(session.app, pid: session.pid) { [weak self] recording, running in
+            guard let self, self.dictationInput, self.dictationInputTag == tag else { return }
+            if !running || self.now >= giveUpAt || (recording == false && self.now >= notBefore) {
+                self.releaseDictationInput()
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+                self?.restoreDictationInput(session, tag: tag, notBefore: notBefore, giveUpAt: giveUpAt)
+            }
+        }
+    }
+
+    private func releaseDictationInput() {
+        guard dictationInput else { return }
+        dictationInput = false
+        dictationInputTag += 1
+        voiceInput.release { [weak self] in self?.reportRelease($0) }
     }
 
     func arm(_ value: Bool) {
@@ -1092,6 +1156,10 @@ final class Controller {
     func start(_ via: String, briefTest: Bool = false, command: StemCommand? = nil) {
         guard !hasSession, !waitingForAirPods, !(testOnly && briefTest) else { return }
         if externalVoice { check(); show(); return }
+        // Skydive and an app's dictation never listen at once, and Skydive
+        // starts from the input the person chose.
+        if dictating { stopDictation("\(via) · Skydive start") }
+        releaseDictationInput()
         if let controls = stems.controls {
             guard controls.permitsStart(practice: testOnly, command: command, brief: briefTest) else { return }
             guard canArmExclusive else {
@@ -1207,19 +1275,24 @@ final class Controller {
         guard selectingInput || selectedInput != nil else { return }
         selectingInput = false
         selectedInput = nil
-        voiceInput.release { [weak self] result in
-            guard let self else { return }
-            switch result {
-            case .restored: self.trace("Mac microphone · previous input restored")
-            case .changed: self.trace("Mac microphone · keeping changed input")
-            case .unavailable:
-                self.inputWarning = "Couldn’t restore the previous mic. Check Sound → Input."
-                self.trace("Mac microphone · restore unavailable")
-                self.update()
-            }
+        voiceInput.release { [weak self] in self?.reportRelease($0) }
+    }
+    private func reportRelease(_ result: VoiceInput.Result) {
+        switch result {
+        case .restored: trace("Mac microphone · previous input restored")
+        case .changed: trace("Mac microphone · keeping changed input")
+        case .unavailable:
+            inputWarning = "Couldn’t restore the previous mic. Check Sound → Input."
+            trace("Mac microphone · restore unavailable")
+            update()
         }
     }
-    func finishInput() { voiceInput.finish() }
+    /// On quit, give back an input that dictation still holds, then wait for
+    /// the queued writes.
+    func finishInput() {
+        releaseDictationInput()
+        voiceInput.finish()
+    }
 
     private func launchSkydive(_ tag: Int) {
         // A delayed launch completion cannot restart a canceled request.

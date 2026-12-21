@@ -323,7 +323,7 @@ final class Dashboard: NSView {
         targetHint.stringValue = c.squeezeTarget == .activeApp ?
             "In \(apps), a squeeze starts and stops the app’s own dictation. Elsewhere it starts Skydive." :
             "Or choose dictation to use Claude’s or ChatGPT’s own dictation when one of them is in front."
-        targetHint.toolTip = "DiveKey reads each app’s dictation shortcut from its settings, \(defaults) unless you changed it. Buttons and keyboard shortcuts always control Skydive."
+        targetHint.toolTip = "DiveKey reads each app’s dictation shortcut from its settings, \(defaults) unless you changed it. While AirPods are the input, dictation records from the Mac’s microphone. Buttons and keyboard shortcuts always control Skydive."
 
         var warning = false
         let hint: String
