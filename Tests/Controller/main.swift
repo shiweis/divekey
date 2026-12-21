@@ -2589,6 +2589,118 @@ for quits in [false, true] {
     }
 }
 
+ActiveApp.reset()
+scenario("an earbud coming out stops dictation without sending", mode: .toggle) { c in
+    c.squeezeTarget = .activeApp
+    c.sendDictation = true
+    ActiveApp.front = chatGPTFront
+    func dictate() {
+        c.stems.squeezePress()
+        DispatchQueue.advance(0.1)
+        ActiveApp.mic = true
+        DispatchQueue.advance(1.5)
+        expect(c.dictating)
+    }
+    // A Pause with no Bluetooth squeeze: the shortcut stops it, and no Return.
+    dictate()
+    c.stems.deliver(.pause)
+    DispatchQueue.advance(0.3)
+    expect(c.dictating && ActiveApp.presses == ["⇧⌘D 43"])
+    DispatchQueue.advance(0.3)
+    expect(!c.dictating && ActiveApp.presses == ["⇧⌘D 43", "⇧⌘D 43"] && c.sending == nil)
+    expect(c.info.contains("Stopped without sending"))
+    ActiveApp.mic = false
+    DispatchQueue.advance(6)
+    expect(ActiveApp.presses.count == 2)
+    // A squeeze sends.
+    dictate()
+    c.stems.squeezePress()
+    DispatchQueue.advance(0.1)
+    expect(!c.dictating && ActiveApp.presses.last == "↩ 43" && ActiveApp.presses.count == 4)
+    ActiveApp.mic = false
+    DispatchQueue.advance(2)
+    c.toggleExclusive()
+}
+
+ActiveApp.reset()
+scenario("with the double squeeze gesture, a Pause while the AirPods record doesn't send") { c in
+    c.squeezeTarget = .activeApp
+    c.sendDictation = true
+    c.stems.airPodsInputSelected = true
+    ActiveApp.front = chatGPTFront
+    func dictate() {
+        c.stems.deliver(.next)
+        DispatchQueue.advance(0.1)
+        ActiveApp.mic = true
+        DispatchQueue.advance(1.5)
+        expect(c.dictating)
+    }
+    dictate()
+    c.stems.deliver(.pause)
+    DispatchQueue.advance(0.1)
+    expect(!c.dictating && ActiveApp.presses == ["⇧⌘D 43", "⇧⌘D 43"] && c.info.contains("Stopped without sending"))
+    ActiveApp.mic = false
+    DispatchQueue.advance(6)
+    expect(ActiveApp.presses.count == 2)
+    // The squeeze itself arrives as a mute press, and that sends.
+    dictate()
+    BluetoothMute.press?()
+    DispatchQueue.advance(0.1)
+    expect(!c.dictating && ActiveApp.presses.last == "↩ 43")
+    ActiveApp.mic = false
+    DispatchQueue.advance(2)
+    c.toggleExclusive()
+}
+
+ActiveApp.reset()
+scenario("with the AirPods as the microphone, the dictation chime waits for call audio") { c in
+    var sounds = [String]()
+    c.sound = { sounds.append($0); return 0.1 }
+    c.squeezeTarget = .activeApp
+    c.stems.airPodsInputSelected = true
+    ActiveApp.front = chatGPTFront
+    // The Bluetooth signal arrives after the app's microphone flag.
+    c.stems.deliver(.next)
+    DispatchQueue.advance(0.1)
+    expect(BluetoothEventMonitor.starts == 1 && BluetoothEventMonitor.active != nil)
+    ActiveApp.mic = true
+    DispatchQueue.advance(0.5)
+    expect(c.dictating && panel(c).kind == .listening && sounds == ["Accepted"])
+    BluetoothEventMonitor.active?.receive?(DispatchQueue.time)
+    DispatchQueue.advance(0.05)
+    expect(sounds == ["Accepted"])
+    DispatchQueue.advance(0.1)
+    expect(sounds == ["Accepted", "Tink"] && BluetoothEventMonitor.active == nil)
+    c.stems.deliver(.pause)
+    DispatchQueue.advance(0.1)
+    ActiveApp.mic = false
+    DispatchQueue.advance(1.5)
+    // No signal: the chime plays after the timeout.
+    c.stems.deliver(.next)
+    DispatchQueue.advance(0.1)
+    ActiveApp.mic = true
+    DispatchQueue.advance(1)
+    expect(sounds == ["Accepted", "Tink", "Pop", "Accepted"])
+    DispatchQueue.advance(0.5)
+    expect(sounds.last == "Tink" && BluetoothEventMonitor.starts == 2)
+    // A stop before the chime is due cancels it.
+    c.stems.deliver(.pause)
+    DispatchQueue.advance(0.1)
+    ActiveApp.mic = false
+    DispatchQueue.advance(1.5)
+    c.stems.deliver(.next)
+    DispatchQueue.advance(0.1)
+    ActiveApp.mic = true
+    DispatchQueue.advance(0.5)
+    c.stems.deliver(.pause)
+    DispatchQueue.advance(0.1)
+    ActiveApp.mic = false
+    expect(BluetoothEventMonitor.active == nil)
+    DispatchQueue.advance(3)
+    expect(Array(sounds.suffix(2)) == ["Accepted", "Pop"] && BluetoothEventMonitor.starts == 3)
+    c.toggleExclusive()
+}
+
 let dictationMic = TestMicrophone()
 ActiveApp.reset()
 scenario("dictation borrows the Mac's microphone only with Use the Mac's microphone on",

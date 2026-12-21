@@ -28,7 +28,7 @@ final class Dashboard: NSView {
     private let airPodsState = Dashboard.text("", .caption)
     let gestures = NSPopUpButton(frame: .zero, pullsDown: false)
     let targets = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let targetHint = Dashboard.text("", .caption, width: inner, lines: 2)
+    private let targetHint = Dashboard.text("", .caption, width: inner, lines: 4)
     private let guidance = Dashboard.text("", .caption, width: inner, lines: 3, reserve: 2)
     private let shortcuts = Dashboard.text("", .caption, width: inner, lines: 2)
 
@@ -326,10 +326,14 @@ final class Dashboard: NSView {
         sendDictation.isEnabled = c.squeezeTarget == .activeApp
         let apps = DictationApp.known.map { $0.name }.joined(separator: " or ")
         let defaults = DictationApp.known.map { "\($0.label) in \($0.name)" }.joined(separator: " and ")
+        // With the AirPods' microphone, macOS answers each stop squeeze with
+        // its own banner. Say so before it looks like something went wrong.
+        let banner = c.useMacMicrophone ? "" :
+            " When you squeeze to stop, macOS may show “Cannot control mic with AirPods”. That’s expected, and dictation still stops."
         targetHint.stringValue = c.squeezeTarget == .activeApp ?
-            "In \(apps), a squeeze starts and stops the app’s own dictation. Elsewhere it starts Skydive." :
+            "In \(apps), a squeeze starts and stops the app’s own dictation. Elsewhere it starts Skydive." + banner :
             "Or choose dictation to use Claude’s or ChatGPT’s own dictation when one of them is in front."
-        targetHint.toolTip = "DiveKey reads each app’s dictation shortcut from its settings, \(defaults) unless you changed it. Dictation records from the Mac’s microphone when Settings → Use the Mac’s microphone is on. Buttons and keyboard shortcuts always control Skydive."
+        targetHint.toolTip = "DiveKey reads each app’s dictation shortcut from its settings, \(defaults) unless you changed it. Dictation records from the Mac’s microphone when Settings → Use the Mac’s microphone is on, which also avoids the macOS banner. Buttons and keyboard shortcuts always control Skydive."
 
         var warning = false
         let hint: String

@@ -63,6 +63,9 @@ final class Controller {
     /// the previous one back. The tag cancels a pending restore.
     private var dictationInput = false
     private var dictationInputTag = 0
+    /// Times the start chime when dictation records from the AirPods, which
+    /// drop sound while they switch to call audio.
+    private var dictationCue: CallAudioCue?
     /// Controls → Send when dictation stops: after a squeeze stops dictation,
     /// press Return once the app has had time to transcribe. The app turns
     /// it on at first launch, so dictating and sending need no keyboard.
@@ -445,9 +448,38 @@ final class Controller {
         trace("Media \(command.rawValue) → \(result)")
         switch result {
         case .start: squeezeStart(command)
-        case .stop: if dictating { stopDictation(command.rawValue, send: true) } else { stop(command.rawValue) }
+        case .stop: if dictating { stopDictation(on: command, received: received) } else { stop(command.rawValue) }
         case .ignore: break
         }
+    }
+
+    /// A media Pause is a squeeze or an earbud coming out. Either one stops
+    /// dictation, but only a squeeze may send the message. With the single
+    /// squeeze gesture Bluetooth confirms it, as it does for a start. Without
+    /// that check, a Pause while the AirPods record can only be a removal,
+    /// because a squeeze arrives there as a mute press.
+    private func stopDictation(on command: StemCommand, received: Double) {
+        let via = command.rawValue
+        guard sendDictation, dictation?.heard == true else { stopDictation(via); return }
+        guard let filter = stems.squeeze else {
+            let removal = !dictationInput && stems.airPodsInputSelected
+            if removal { trace("Media \(via) while the AirPods record · stopping without sending") }
+            stopDictation(via, send: !removal)
+            if removal { noteUnsent() }
+            return
+        }
+        let tag = dictationTag
+        filter.verify(received) { [weak self] matched in
+            guard let self, self.dictationTag == tag, self.dictating else { return }
+            if !matched { self.trace("Media \(via) · no matching Bluetooth squeeze · stopping without sending") }
+            self.stopDictation(via, send: matched)
+            if !matched { self.noteUnsent() }
+        }
+    }
+
+    private func noteUnsent() {
+        info = "Stopped without sending: that wasn’t a squeeze. Squeeze again to dictate."
+        update()
     }
 
     // MARK: Dictation in the app in front
@@ -528,6 +560,11 @@ final class Controller {
     }
 
     private func pressStart(_ app: DictationApp, pid: pid_t, tag: Int) {
+        // Read the route before the app can start switching Bluetooth modes.
+        dictationCue = nil
+        if !dictationInput, stems.airPodsInputSelected, let output = StemInput.airPodsOutputID, cuesEnabled() {
+            dictationCue = CallAudioCue(output: output)
+        }
         guard ActiveApp.press(app.shortcut, pid: pid) else {
             endDictation("Check \(app.name)", cue: "Basso", info: "DiveKey couldn’t press \(app.label) in \(app.name).")
             return
@@ -581,7 +618,7 @@ final class Controller {
                     self.trace("\(name) dictation · microphone on")
                     self.state = "Dictating in \(name)"
                     self.info = "Squeeze once to stop. The text goes into \(name)’s message box."
-                    if self.sound("Tink") > 0 { self.trace("Start cue · \(name) microphone on") }
+                    self.dictationStartCue(name, tag: tag)
                     self.observeDictationStops(tag)
                     self.update()
                 case .endedInApp:
@@ -595,6 +632,24 @@ final class Controller {
                     self.dictation = session
                 }
                 self.watchDictation(tag, after: session.heard ? 1 : 0.25)
+            }
+        }
+    }
+
+    /// The rising chime. With the AirPods as the microphone it waits for
+    /// Bluetooth call audio, as a Skydive start does, so the switch doesn't
+    /// swallow it.
+    private func dictationStartCue(_ name: String, tag: Int) {
+        guard let cue = dictationCue else {
+            if sound("Tink") > 0 { trace("Start cue · \(name) microphone on") }
+            return
+        }
+        cue.voiceReady(after: 0) { [weak self, weak cue] signaled in
+            guard let self, let cue, self.dictationCue === cue else { return }
+            self.dictationCue = nil
+            guard self.dictationTag == tag, self.dictating, StemInput.airPodsOutputID == cue.output else { return }
+            if self.sound("Tink") > 0 {
+                self.trace("Start cue · \(name) · " + (signaled ? "Bluetooth call audio" : "AirPods timeout"))
             }
         }
     }
@@ -622,6 +677,7 @@ final class Controller {
         guard let session = dictation else { return nil }
         dictation = nil
         dictationTag += 1
+        dictationCue = nil
         stems.squeeze?.cancel()
         if !hasSession { cancelObservers() }
         stems.controls?.setBusy(hasSession)
