@@ -448,9 +448,38 @@ final class Controller {
         trace("Media \(command.rawValue) → \(result)")
         switch result {
         case .start: squeezeStart(command)
-        case .stop: if dictating { stopDictation(command.rawValue, send: true) } else { stop(command.rawValue) }
+        case .stop: if dictating { stopDictation(on: command, received: received) } else { stop(command.rawValue) }
         case .ignore: break
         }
+    }
+
+    /// A media Pause is a squeeze or an earbud coming out. Either one stops
+    /// dictation, but only a squeeze may send the message. With the single
+    /// squeeze gesture Bluetooth confirms it, as it does for a start. Without
+    /// that check, a Pause while the AirPods record can only be a removal,
+    /// because a squeeze arrives there as a mute press.
+    private func stopDictation(on command: StemCommand, received: Double) {
+        let via = command.rawValue
+        guard sendDictation, dictation?.heard == true else { stopDictation(via); return }
+        guard let filter = stems.squeeze else {
+            let removal = !dictationInput && stems.airPodsInputSelected
+            if removal { trace("Media \(via) while the AirPods record · stopping without sending") }
+            stopDictation(via, send: !removal)
+            if removal { noteUnsent() }
+            return
+        }
+        let tag = dictationTag
+        filter.verify(received) { [weak self] matched in
+            guard let self, self.dictationTag == tag, self.dictating else { return }
+            if !matched { self.trace("Media \(via) · no matching Bluetooth squeeze · stopping without sending") }
+            self.stopDictation(via, send: matched)
+            if !matched { self.noteUnsent() }
+        }
+    }
+
+    private func noteUnsent() {
+        info = "Stopped without sending: that wasn’t a squeeze. Squeeze again to dictate."
+        update()
     }
 
     // MARK: Dictation in the app in front
