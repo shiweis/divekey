@@ -6,8 +6,8 @@
 <key>CFBundleIdentifier</key><string>app.divekey.DiveKey</string>
 <key>CFBundleExecutable</key><string>DiveKey</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.2.0</string>
-<key>CFBundleVersion</key><string>30</string>
+<key>CFBundleShortVersionString</key><string>0.3.0</string>
+<key>CFBundleVersion</key><string>31</string>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>CFBundleIconFile</key><string>DiveKey.icns</string>
 <key>LSUIElement</key><true/>

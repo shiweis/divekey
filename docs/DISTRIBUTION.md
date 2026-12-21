@@ -10,7 +10,7 @@ Releases are **not notarized by Apple**. Each one is signed with the project's o
 2. To check the download, open Terminal in that folder and run the command below using the actual filename. Expect `OK`. A checksum detects damaged downloads.
 
    ```sh
-   shasum -a 256 -c DiveKey-0.2.0-30-arm64.zip.sha256
+   shasum -a 256 -c DiveKey-0.3.0-31-arm64.zip.sha256
    ```
 
 3. For an update by hand, confirm voice is off in Skydive, turn off AirPods controls and quit DiveKey. Unzip the download, drag **DiveKey.app** to **Applications** and open it there.

@@ -6,9 +6,9 @@ Control Skydive on your Mac from your AirPods or other Bluetooth headphones. Squ
 
 <img src="docs/images/demo.gif" width="800" alt="Animation: a squeeze on an AirPod turns Skydive voice on, Skydive works through a request, and a second squeeze turns the mic off while the work finishes.">
 
-[Skydive](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac) is the part of ChatGPT for Mac that carries out tasks in your apps by voice or typing. DiveKey is a free, open-source menu bar app that puts its voice controls on your AirPods. It is an independent project with no affiliation to OpenAI or Apple.
+[Skydive](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac) is the part of ChatGPT for Mac that carries out tasks in your apps by voice or typing. DiveKey is a free, open-source menu bar app that puts its voice controls on your AirPods. A squeeze can also start dictation in Claude or ChatGPT. It is an independent project with no affiliation to OpenAI, Anthropic or Apple.
 
-**Status: early preview · 0.2.0.** [Download the latest release](https://github.com/shiweis/divekey/releases/latest) for Apple silicon Macs with macOS 26 or later, or [build it from source](#build-and-test). The AirPods features are experimental. DiveKey works with AirPods and other Bluetooth headphones with a play/pause button. So far it has been tested only on AirPods Pro 2. Other models should work the same way but haven’t been confirmed yet. See [Tested devices](docs/GUIDE.md#tested-devices).
+**Status: early preview · 0.3.0.** [Download the latest release](https://github.com/shiweis/divekey/releases/latest) for Apple silicon Macs with macOS 26 or later, or [build it from source](#build-and-test). The AirPods features are experimental. DiveKey works with AirPods and other Bluetooth headphones with a play/pause button. So far it has been tested only on AirPods Pro 2. Other models should work the same way but haven’t been confirmed yet. See [Tested devices](docs/GUIDE.md#tested-devices).
 
 ## What it does
 
@@ -35,6 +35,7 @@ The badge beside Skydive’s floating panel. A green **D** means AirPods control
 
 - An Apple silicon Mac with macOS 26 or later. Hardware tests so far ran on macOS 27.2.
 - ChatGPT for Mac with Skydive, with its menus in English. Skydive is limited to some ChatGPT plans.
+- Claude or ChatGPT for Mac, for [dictation in the app in front](docs/GUIDE.md#dictation-in-the-app-in-front).
 - AirPods or other Bluetooth headphones with a play/pause button for the squeeze gestures. Only AirPods Pro 2 has been tested so far. Keyboard shortcuts and the window work with any headphones or none. See [Tested devices](docs/GUIDE.md#tested-devices).
 - [Accessibility permission](docs/GUIDE.md#turn-on-accessibility) for live use, so DiveKey can choose Start Voice and Stop Voice in Skydive's Session menu, and press dictation shortcuts if you choose dictation in the app in front
 - An administrator account for AirPods controls, which read the live system log. See [Permissions](docs/GUIDE.md#permissions).
@@ -62,7 +63,7 @@ The [guide](docs/GUIDE.md) covers [permissions](docs/GUIDE.md#permissions), AirP
 
 ## Privacy
 
-DiveKey has no telemetry, speech recognition, microphone permission request or audio input stream. Its only network use is checking GitHub for updates, which it asks about on the second launch. You can also check by hand. Builds from source without an update key never check. Skydive itself handles the microphone and the screen. Some optional features read timestamps from filtered macOS system logs and discard the log text. Accessibility grants broad control over apps, so review the source before granting it. See [Privacy and limitations](docs/GUIDE.md#privacy-and-limitations) for each feature.
+DiveKey has no telemetry, speech recognition, microphone permission request or audio input stream. Its only network use is checking GitHub for updates, which it asks about on the second launch. You can also check by hand. Builds from source without an update key never check. Skydive itself handles the microphone and the screen. When a squeeze dictates, Claude or ChatGPT records and transcribes, and DiveKey reads only that app's dictation shortcut from its settings file. Some optional features read timestamps from filtered macOS system logs and discard the log text. Accessibility grants broad control over apps, so review the source before granting it. See [Privacy and limitations](docs/GUIDE.md#privacy-and-limitations) for each feature.
 
 ## Build and test
 
