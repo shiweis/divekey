@@ -2725,7 +2725,7 @@ scenario("a squeeze stop sends the dictated message once the app has had time to
     DispatchQueue.advance(1.25)
     expect(ActiveApp.presses.count == 2 && c.sending != nil)
     DispatchQueue.advance(0.9)
-    expect(ActiveApp.presses == ["⌘D 42", "⌘D 42", "↩ 42"] && c.sending == nil && c.info.contains("Sent in Claude"))
+    expect(ActiveApp.presses == ["⌘D 42", "⌘D 42", "↩ 42"] && c.sending == nil && c.info.contains("Pressed Return in Claude"))
     expect(c.state == "Dictation off" && sounds.last == "Pop" && c.handsFree)
     DispatchQueue.advance(5)
     expect(ActiveApp.presses.count == 3)

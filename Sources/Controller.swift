@@ -761,7 +761,7 @@ final class Controller {
             return
         }
         trace("\(name) · pressed \(DictationSend.key.label) to send · waited \(String(format: "%.1f", send.wait)) s")
-        info = "Sent in \(name). Squeeze again to dictate."
+        info = "Pressed Return in \(name) to send. Squeeze again to dictate."
         update()
     }
 
