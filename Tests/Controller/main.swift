@@ -2590,22 +2590,35 @@ for quits in [false, true] {
 
 let dictationMic = TestMicrophone()
 ActiveApp.reset()
-scenario("dictation records from the Mac's microphone while the AirPods are the input",
+scenario("dictation borrows the Mac's microphone only with Use the Mac's microphone on",
          mode: .toggle, microphone: dictationMic) { c in
-    c.useMacMicrophone = false // That setting is Skydive's. Dictation switches either way.
     c.squeezeTarget = .activeApp
     ActiveApp.front = claudeFront
+    // Off, the default: dictation records from the AirPods.
+    c.useMacMicrophone = false
+    c.stems.squeezePress()
+    DispatchQueue.advance(0.1)
+    expect(c.dictating && ActiveApp.presses == ["⌘D 42"])
+    ActiveApp.mic = true
+    DispatchQueue.advance(0.5)
+    BluetoothMute.press?() // A squeeze in call audio.
+    DispatchQueue.advance(0.1)
+    ActiveApp.mic = false
+    DispatchQueue.advance(1.5)
+    expect(!c.dictating && ActiveApp.presses.count == 2 && dictationMic.writes.isEmpty)
+    // On: the input switches before the press.
+    c.useMacMicrophone = true
     ActiveApp.onPress = { expect(dictationMic.defaultInputUID == "mac") }
     c.stems.squeezePress()
     DispatchQueue.advance(0.1)
-    expect(c.dictating && ActiveApp.presses == ["⌘D 42"] && dictationMic.writes == ["mac"])
+    expect(c.dictating && ActiveApp.presses.count == 3 && dictationMic.writes == ["mac"])
     ActiveApp.mic = true
     DispatchQueue.advance(0.5)
     expect(panel(c).title == "Dictating in Claude")
     // The input comes back only after the app closes the Mac's microphone.
     c.stems.squeezePress()
     DispatchQueue.advance(0.5)
-    expect(!c.dictating && ActiveApp.presses.count == 2 && dictationMic.defaultInputUID == "mac")
+    expect(!c.dictating && ActiveApp.presses.count == 4 && dictationMic.defaultInputUID == "mac")
     ActiveApp.mic = false
     DispatchQueue.advance(0.5)
     expect(dictationMic.defaultInputUID == "airpods" && dictationMic.writes == ["mac", "airpods"])
@@ -2616,7 +2629,7 @@ scenario("dictation records from the Mac's microphone while the AirPods are the 
     expect(c.dictating && dictationMic.defaultInputUID == "mac")
     DispatchQueue.advance(1)
     expect(!c.dictating && c.state == "Check Claude" && dictationMic.defaultInputUID == "airpods")
-    expect(dictationMic.writes == ["mac", "airpods", "mac", "airpods"] && ActiveApp.presses.count == 3)
+    expect(dictationMic.writes == ["mac", "airpods", "mac", "airpods"] && ActiveApp.presses.count == 5)
     c.toggleExclusive()
 }
 

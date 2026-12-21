@@ -125,7 +125,7 @@ final class Dashboard: NSView {
         dimmingStrength.action = #selector(App.setDimmingStrength)
         Self.size(dimmingStrength, 240)
         macMicrophone = check("Use the Mac’s microphone", #selector(App.setMacMicrophone))
-        macMicrophone.toolTip = "Switches the Mac’s default input to the built-in microphone for each live session, then switches it back."
+        macMicrophone.toolTip = "Switches the Mac’s default input to the built-in microphone for each live session or dictation, then switches it back."
         resumeOnReturn = check("Turn controls back on when AirPods return", #selector(App.setResumeOnReturn))
         resumeOnReturn.toolTip = "Works when the same AirPods are the Mac’s sound output again. Locking or sleeping the Mac ends the wait."
         askOnConnect = check("Ask to turn on controls when AirPods connect", #selector(App.setAskOnConnect))
@@ -323,7 +323,7 @@ final class Dashboard: NSView {
         targetHint.stringValue = c.squeezeTarget == .activeApp ?
             "In \(apps), a squeeze starts and stops the app’s own dictation. Elsewhere it starts Skydive." :
             "Or choose dictation to use Claude’s or ChatGPT’s own dictation when one of them is in front."
-        targetHint.toolTip = "DiveKey reads each app’s dictation shortcut from its settings, \(defaults) unless you changed it. While AirPods are the input, dictation records from the Mac’s microphone. Buttons and keyboard shortcuts always control Skydive."
+        targetHint.toolTip = "DiveKey reads each app’s dictation shortcut from its settings, \(defaults) unless you changed it. Dictation records from the Mac’s microphone when Settings → Use the Mac’s microphone is on. Buttons and keyboard shortcuts always control Skydive."
 
         var warning = false
         let hint: String
@@ -398,7 +398,7 @@ final class Dashboard: NSView {
         macMicrophone.state = c.useMacMicrophone ? .on : .off
         macMicrophone.isEnabled = !busy && !c.externalVoice
         micHint.stringValue = c.inputWarning ??
-            "Keeps AirPods music at full quality while you talk. Skydive hears you through the Mac, so stay near it."
+            "Keeps AirPods music at full quality while you talk. Skydive and dictation hear you through the Mac, so stay near it."
         micHint.textColor = c.inputWarning == nil ? .secondaryLabelColor : .systemOrange
         resumeOnReturn.state = c.resumeOnReturn ? .on : .off
         askOnConnect.state = c.askOnConnect ? .on : .off
