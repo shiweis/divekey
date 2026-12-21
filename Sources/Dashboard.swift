@@ -34,6 +34,7 @@ final class Dashboard: NSView {
 
     // Settings
     private static let field = inner - 100
+    private(set) var sendDictation: NSButton!
     private(set) var lowerAudio, macMicrophone, resumeOnReturn, askOnConnect, sound, login, taskLimit, floating: NSButton!
     let dimmingStrength = NSSegmentedControl(labels: DimmingStrength.allCases.map { $0.title },
                                              trackingMode: .selectOne, target: nil, action: nil)
@@ -103,9 +104,12 @@ final class Dashboard: NSView {
         targets.setAccessibilityLabel("What a squeeze starts")
         targets.target = app
         targets.action = #selector(App.setSqueezeTarget)
+        sendDictation = check("Send when dictation stops", #selector(App.setSendDictation))
+        sendDictation.toolTip = "After a squeeze stops dictation, DiveKey waits for the app’s microphone to turn off and gives it 1.5 to 5 seconds to transcribe, then presses Return. Another squeeze in that time keeps dictating. Stopping in the app or with a button never sends."
         let choices = NSGridView(views: [
             [Self.text("Gesture", .body), gestures],
-            [Self.text("Squeeze starts", .body), targets]
+            [Self.text("Squeeze starts", .body), targets],
+            [NSGridCell.emptyContentView, sendDictation]
         ])
         choices.rowSpacing = 8
         choices.columnSpacing = 10
@@ -318,6 +322,8 @@ final class Dashboard: NSView {
         gestures.toolTip = gestures.isEnabled ? nil : "Turn off AirPods controls to change the gesture."
         gestures.selectItem(withTitle: c.stemMode.title)
         targets.selectItem(withTitle: c.squeezeTarget.title)
+        sendDictation.state = c.sendDictation ? .on : .off
+        sendDictation.isEnabled = c.squeezeTarget == .activeApp
         let apps = DictationApp.known.map { $0.name }.joined(separator: " or ")
         let defaults = DictationApp.known.map { "\($0.label) in \($0.name)" }.joined(separator: " and ")
         targetHint.stringValue = c.squeezeTarget == .activeApp ?

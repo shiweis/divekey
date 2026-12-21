@@ -2,7 +2,7 @@ import AppKit
 import CoreAudio
 
 /// The app in front, and what DiveKey does with a dictation app: read and
-/// press its shortcut and see whether it is recording.
+/// press its shortcut, see whether it is recording, and press Return to send.
 enum ActiveApp {
     struct Front: Equatable {
         let pid: pid_t
@@ -24,19 +24,20 @@ enum ActiveApp {
         return app.savedShortcut(from: FileManager.default.contents(atPath: path))
     }
 
-    /// One press and release of the app's shortcut, delivered to that process
-    /// only, so it can't reach a different app that came to the front. The
-    /// private event source keeps keys the person is holding out of it.
-    /// Posting keys needs the Accessibility permission.
-    static func press(_ app: DictationApp, pid: pid_t) -> Bool {
+    /// One press and release of a key, such as the app's dictation shortcut,
+    /// delivered to that process only, so it can't reach a different app
+    /// that came to the front. The private event source keeps keys the
+    /// person is holding out of it. Posting keys needs the Accessibility
+    /// permission.
+    static func press(_ chord: KeyChord, pid: pid_t) -> Bool {
         guard let source = CGEventSource(stateID: .privateState),
-              let down = CGEvent(keyboardEventSource: source, virtualKey: app.key, keyDown: true),
-              let up = CGEvent(keyboardEventSource: source, virtualKey: app.key, keyDown: false) else { return false }
+              let down = CGEvent(keyboardEventSource: source, virtualKey: chord.key, keyDown: true),
+              let up = CGEvent(keyboardEventSource: source, virtualKey: chord.key, keyDown: false) else { return false }
         var flags = CGEventFlags()
-        if app.modifiers.contains(.command) { flags.insert(.maskCommand) }
-        if app.modifiers.contains(.shift) { flags.insert(.maskShift) }
-        if app.modifiers.contains(.option) { flags.insert(.maskAlternate) }
-        if app.modifiers.contains(.control) { flags.insert(.maskControl) }
+        if chord.modifiers.contains(.command) { flags.insert(.maskCommand) }
+        if chord.modifiers.contains(.shift) { flags.insert(.maskShift) }
+        if chord.modifiers.contains(.option) { flags.insert(.maskAlternate) }
+        if chord.modifiers.contains(.control) { flags.insert(.maskControl) }
         down.flags = flags
         up.flags = flags
         down.postToPid(pid)

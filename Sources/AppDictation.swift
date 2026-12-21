@@ -281,3 +281,47 @@ struct DictationSession {
         !heard && recording == false
     }
 }
+
+/// Sending the message after a squeeze stopped dictation. Claude and ChatGPT
+/// don't show their message box to other apps, so DiveKey can't see the
+/// transcript arrive. It presses Return once the app's microphone has been
+/// off long enough to transcribe what was said, longer for a longer
+/// dictation.
+struct DictationSend {
+    /// The shortest wait after the microphone turns off.
+    static let shortestWait = 1.5
+    /// Extra wait for each second of dictation.
+    static let waitPerSecond = 0.05
+    static let longestWait = 5.0
+    /// A microphone still on this long after the stop means it didn't stop.
+    static let micLimit = 8.0
+    /// Return, which sends in Claude and in ChatGPT's default settings.
+    static let key = KeyChord(key: UInt16(kVK_Return), modifiers: [], keyLabel: "↩")
+
+    let app: DictationApp
+    let pid: pid_t
+    let stopped: Double
+    /// How long to wait once the microphone is off.
+    let wait: Double
+    private(set) var quietSince: Double?
+
+    init(app: DictationApp, pid: pid_t, spoke: Double, stopped: Double) {
+        self.app = app
+        self.pid = pid
+        self.stopped = stopped
+        wait = min(Self.longestWait, Self.shortestWait + Self.waitPerSecond * max(0, spoke))
+    }
+
+    enum Step: Equatable { case wait, send, micStillOn }
+
+    /// One reading of the app's microphone. nil means it couldn't be read.
+    mutating func observe(recording: Bool?, at time: Double) -> Step {
+        if recording == false {
+            let since = quietSince ?? time
+            quietSince = since
+            return time - since >= wait ? .send : .wait
+        }
+        if recording == true { quietSince = nil }
+        return time - stopped >= Self.micLimit ? .micStillOn : .wait
+    }
+}
