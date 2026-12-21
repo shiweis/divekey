@@ -638,29 +638,65 @@ final class Controller {
         update()
     }
 
-    /// `send` is for a squeeze: with Send when dictation stops on, Return
-    /// follows once the app has had time to transcribe.
+    /// `send` is for a squeeze: with Send when dictation stops on, the
+    /// message goes too. An app that sends while dictating gets Return in
+    /// place of its shortcut. Otherwise Return follows once the app has had
+    /// time to transcribe.
     private func stopDictation(_ via: String, send: Bool = false) {
         guard let session = closeDictation() else { return }
         let tag = dictationTag
         let app = session.app
+        let sends = send && sendDictation && session.heard
+        let native = sends && app.sendsWhileDictating
         trace("\(app.name) dictation stop · \(via)")
         state = "Dictation off"
         info = "Stopped in \(app.name). Squeeze again to dictate."
         _ = sound("Pop")
-        if send && sendDictation { beginSend(session) }
+        if sends && !native { beginSend(session) }
         update()
         restoreDictationInput(session)
         readDictation(app, pid: session.pid) { [weak self] recording, running in
             guard let self else { return }
             guard running else { self.trace("\(app.name) closed · nothing pressed"); return }
             if DictationSession.shouldPress(recording: recording) {
-                self.pressStop(app, pid: session.pid, "")
+                if native { self.pressSendWhileDictating(session, tag: tag) } else { self.pressStop(app, pid: session.pid, "") }
             } else if session.watchesLateStart(recording: recording) {
                 self.trace("\(app.name) microphone not on yet · watching for a late start")
                 self.watchLateStart(session, tag: tag)
             } else {
                 self.trace("\(app.name) already stopped · nothing pressed")
+                // Stopped in the app just before the squeeze: send after the wait.
+                if native { self.beginSend(session); self.update() }
+            }
+        }
+    }
+
+    /// Return while the app dictates: the app stops and sends once the text
+    /// is in. If its microphone is still on after a moment, Return didn't
+    /// reach the message box or doesn't send there, so stop with the
+    /// shortcut and leave the text for the person to send.
+    private func pressSendWhileDictating(_ session: DictationSession, tag: Int) {
+        let app = session.app, pid = session.pid
+        guard ActiveApp.press(DictationSend.key, pid: pid) else {
+            trace("\(app.name) · couldn’t press \(DictationSend.key.label)")
+            pressStop(app, pid: pid, " · Return not pressed")
+            return
+        }
+        trace("\(app.name) · pressed \(DictationSend.key.label) to stop and send")
+        info = "\(app.name) sends once it has the text. Squeeze again to dictate."
+        update()
+        DispatchQueue.main.asyncAfter(deadline: .now() + DictationSend.returnStopLimit) { [weak self] in
+            guard let self, self.dictationTag == tag else { return }
+            self.readDictation(app, pid: pid) { [weak self] recording, running in
+                guard let self, self.dictationTag == tag, running else { return }
+                guard recording == true else {
+                    self.trace("\(app.name) microphone off after \(DictationSend.key.label)")
+                    return
+                }
+                self.trace("\(app.name) still dictating after \(DictationSend.key.label)")
+                self.pressStop(app, pid: pid, " · Return didn’t stop dictation")
+                self.info = "\(app.name) didn’t send on Return, so DiveKey stopped dictation. Send the message in \(app.name)."
+                self.update()
             }
         }
     }

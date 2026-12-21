@@ -2813,6 +2813,57 @@ scenario("another squeeze before Return dictates more instead of sending", mode:
 }
 
 ActiveApp.reset()
+scenario("in ChatGPT, Return stops dictation and ChatGPT sends once it has the text") { c in
+    var sounds = [String]()
+    c.sound = { sounds.append($0); return 0.1 }
+    c.squeezeTarget = .activeApp
+    c.sendDictation = true
+    ActiveApp.front = chatGPTFront
+    func dictate() {
+        c.stems.deliver(.next)
+        DispatchQueue.advance(0.1)
+        ActiveApp.mic = true
+        DispatchQueue.advance(1.5)
+        expect(c.dictating)
+    }
+    dictate()
+    c.stems.deliver(.pause)
+    DispatchQueue.advance(0.1)
+    expect(!c.dictating && c.sending == nil && ActiveApp.presses == ["⇧⌘D 43", "↩ 43"])
+    expect(c.info.contains("ChatGPT sends once it has the text") && sounds.last == "Pop")
+    ActiveApp.mic = false
+    DispatchQueue.advance(6)
+    expect(ActiveApp.presses.count == 2 && c.info.contains("sends once it has the text"))
+    // Return that doesn't stop it: DiveKey stops with the shortcut instead.
+    dictate()
+    c.stems.deliver(.pause)
+    DispatchQueue.advance(DictationSend.returnStopLimit - 0.2)
+    expect(ActiveApp.presses == ["⇧⌘D 43", "↩ 43", "⇧⌘D 43", "↩ 43"])
+    DispatchQueue.advance(0.5)
+    expect(ActiveApp.presses.count == 5 && ActiveApp.presses.last == "⇧⌘D 43" && c.info.contains("didn’t send on Return"))
+    ActiveApp.mic = false
+    DispatchQueue.advance(6)
+    expect(ActiveApp.presses.count == 5)
+    // Stopped in the app just before the squeeze: Return after the wait.
+    dictate()
+    ActiveApp.mic = false
+    DispatchQueue.advance(0.5)
+    expect(c.dictating)
+    c.stems.deliver(.pause)
+    DispatchQueue.advance(0.1)
+    expect(!c.dictating && ActiveApp.presses.count == 6 && c.sending != nil)
+    DispatchQueue.advance(2.5)
+    expect(ActiveApp.presses.count == 7 && ActiveApp.presses.last == "↩ 43")
+    // Off: the shortcut stops it as before.
+    c.sendDictation = false
+    dictate()
+    c.stems.deliver(.pause)
+    DispatchQueue.advance(3)
+    expect(Array(ActiveApp.presses.suffix(2)) == ["⇧⌘D 43", "⇧⌘D 43"])
+    c.toggleExclusive()
+}
+
+ActiveApp.reset()
 scenario("a failed press warns and ends dictation") { c in
     c.squeezeTarget = .activeApp
     ActiveApp.front = claudeFront

@@ -1107,4 +1107,9 @@ test("the wait grows with the dictation, within limits, and a stuck microphone e
     expect(stuck.observe(recording: nil, at: DictationSend.micLimit) == .micStillOn)
     expect(DictationSend.key.label == "↩" && DictationSend.key.modifiers.isEmpty)
 }
+test("ChatGPT sends on Return while dictating, Claude after the wait") {
+    expect(DictationApp.chatGPT.sendsWhileDictating && !DictationApp.claude.sendsWhileDictating)
+    expect(DictationApp.chatGPT.pressing(KeyChord(accelerator: "Cmd+E")!).sendsWhileDictating)
+    expect(DictationSend.returnStopLimit < DictationSend.micLimit)
+}
 print("\(passed) tests passed")
