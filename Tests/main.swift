@@ -1087,7 +1087,7 @@ test("a stop presses the toggle unless the app is quiet") {
     expect(!session.watchesLateStart(recording: false))
 }
 test("sending waits for the microphone to stay off long enough to transcribe") {
-    var send = DictationSend(app: .claude, pid: 4, spoke: 10, stopped: 20)
+    var send = DictationSend(app: .chatGPT, pid: 4, spoke: 10, stopped: 20)
     expect(send.wait == 2)
     // Still on, or unreadable, keeps waiting.
     expect(send.observe(recording: true, at: 20.25) == .wait && send.observe(recording: nil, at: 20.5) == .wait)
@@ -1107,9 +1107,16 @@ test("the wait grows with the dictation, within limits, and a stuck microphone e
     expect(stuck.observe(recording: nil, at: DictationSend.micLimit) == .micStillOn)
     expect(DictationSend.key.label == "↩" && DictationSend.key.modifiers.isEmpty)
 }
-test("ChatGPT sends on Return while dictating, Claude after the wait") {
+test("ChatGPT sends on Return while dictating, Claude half a second after its microphone is off") {
     expect(DictationApp.chatGPT.sendsWhileDictating && !DictationApp.claude.sendsWhileDictating)
+    expect(DictationApp.claude.showsWordsLive && !DictationApp.chatGPT.showsWordsLive)
     expect(DictationApp.chatGPT.pressing(KeyChord(accelerator: "Cmd+E")!).sendsWhileDictating)
+    expect(DictationApp.claude.pressing(KeyChord(accelerator: "Cmd+E")!).showsWordsLive)
+    for spoke in [0.0, 30, 600] {
+        expect(DictationSend(app: .claude, pid: 4, spoke: spoke, stopped: 0).wait == DictationSend.liveWait)
+    }
+    var claude = DictationSend(app: .claude, pid: 4, spoke: 60, stopped: 0)
+    expect(claude.observe(recording: false, at: 1) == .wait && claude.observe(recording: false, at: 1.5) == .send)
     expect(DictationSend.returnStopLimit < DictationSend.micLimit)
 }
 print("\(passed) tests passed")
