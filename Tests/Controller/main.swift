@@ -271,14 +271,18 @@ enum ActiveApp {
     static var running = true
     static var pressWorks = true
     static var presses = [String]()
+    /// What the app's settings name. nil means the app's default.
+    static var saved: SavedShortcut?
     static func reset() {
         front = nil
         mic = false
         running = true
         pressWorks = true
         presses = []
+        saved = nil
     }
     static func isRunning(_ pid: pid_t) -> Bool { running }
+    static func savedShortcut(_ app: DictationApp) -> SavedShortcut { saved ?? .chord(app.shortcut) }
     static func recording(_ app: DictationApp) -> Bool? { mic }
     static func press(_ app: DictationApp, pid: pid_t) -> Bool {
         guard pressWorks else { return false }
@@ -2578,6 +2582,44 @@ for quits in [false, true] {
             DispatchQueue.advance(0.1)
             expect(!c.dictating && ActiveApp.presses.count == 2)
         }
+    }
+}
+
+ActiveApp.reset()
+scenario("a shortcut changed in the app is the one pressed") { c in
+    c.squeezeTarget = .activeApp
+    ActiveApp.front = claudeFront
+    ActiveApp.saved = .chord(KeyChord(accelerator: "Ctrl+Alt+Space")!)
+    c.stems.deliver(.next)
+    DispatchQueue.advance(0.1)
+    ActiveApp.mic = true
+    DispatchQueue.advance(0.5)
+    expect(c.dictating && panel(c).title == "Dictating in Claude")
+    // The stop presses the same keys, even if the setting changes meanwhile.
+    ActiveApp.saved = nil
+    c.stems.deliver(.pause)
+    DispatchQueue.advance(0.1)
+    expect(!c.dictating && ActiveApp.presses == ["⌃⌥Space 42", "⌃⌥Space 42"])
+    c.toggleExclusive()
+}
+
+for (saved, detail) in [(SavedShortcut.off, "is off"), (.unsupported("Cmd+K Cmd+D"), "Cmd+K Cmd+D")] {
+    ActiveApp.reset()
+    scenario("a dictation shortcut DiveKey can't press warns without pressing · \(detail)") { c in
+        var sounds = [String]()
+        c.sound = { sounds.append($0); return 0.1 }
+        var shown = 0
+        c.show = { shown += 1 }
+        c.squeezeTarget = .activeApp
+        ActiveApp.front = chatGPTFront
+        ActiveApp.saved = saved
+        let original = c.stems.controls
+        c.stems.deliver(.next)
+        DispatchQueue.advance(1)
+        expect(!c.dictating && !c.hasSession && ActiveApp.presses.isEmpty && Sky.presses.isEmpty)
+        expect(sounds == ["Basso"] && shown == 1 && c.state == "Check ChatGPT" && c.info.contains(detail))
+        expect(c.handsFree && c.stems.controls === original && original?.consumes(.pause) == false)
+        c.toggleExclusive()
     }
 }
 

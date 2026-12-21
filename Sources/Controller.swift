@@ -450,14 +450,15 @@ final class Controller {
         }
     }
 
-    private func startDictation(_ app: DictationApp, pid: pid_t, via: String) {
+    private func startDictation(_ found: DictationApp, pid: pid_t, via: String) {
         guard !hasSession, !dictating, !waitingForAirPods else { return }
         stems.squeeze?.cancel()
         guard trusted else {
             state = "Accessibility needed"
-            info = "Enable DiveKey in System Settings so it can press \(app.label) in \(app.name)."
+            info = "Enable DiveKey in System Settings so it can press \(found.name)’s dictation shortcut."
             _ = sound("Basso"); show(); update(); return
         }
+        guard let app = pressable(found) else { return }
         dictationTag += 1
         let tag = dictationTag
         dictation = DictationSession(app: app, pid: pid, started: now)
@@ -488,6 +489,26 @@ final class Controller {
             self.trace("\(app.name) · pressed \(app.label)")
             self.watchDictation(tag, after: 0.25)
         }
+    }
+
+    /// The app with the dictation shortcut its settings name, or nil, with a
+    /// warning, when there is none DiveKey can press.
+    private func pressable(_ app: DictationApp) -> DictationApp? {
+        let problem: String
+        switch ActiveApp.savedShortcut(app) {
+        case .chord(let chord):
+            if chord != app.shortcut { trace("\(app.name) · dictation shortcut from its settings: \(chord.label)") }
+            return app.pressing(chord)
+        case .off:
+            problem = "\(app.name)’s dictation shortcut is off. Set one in \(app.name)’s settings, then squeeze again."
+        case .unsupported(let saved):
+            problem = "DiveKey can’t press \(app.name)’s dictation shortcut, \(saved). Choose one with modifiers and a single key."
+        }
+        trace("\(app.name) · no dictation shortcut to press · \(problem)")
+        state = "Check \(app.name)"
+        info = problem
+        _ = sound("Basso"); show(); update()
+        return nil
     }
 
     /// Core Audio reads run on the worker queue, like the Skydive checks.

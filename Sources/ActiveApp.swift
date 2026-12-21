@@ -1,8 +1,8 @@
 import AppKit
 import CoreAudio
 
-/// The app in front, and what DiveKey does with a dictation app: press its
-/// shortcut and see whether it is recording.
+/// The app in front, and what DiveKey does with a dictation app: read and
+/// press its shortcut and see whether it is recording.
 enum ActiveApp {
     struct Front: Equatable {
         let pid: pid_t
@@ -15,6 +15,13 @@ enum ActiveApp {
 
     static func isRunning(_ pid: pid_t) -> Bool {
         NSRunningApplication(processIdentifier: pid).map { !$0.isTerminated } ?? false
+    }
+
+    /// The dictation shortcut the app's settings name. Read at each squeeze,
+    /// so a shortcut changed in the app applies to the next one.
+    static func savedShortcut(_ app: DictationApp) -> SavedShortcut {
+        let path = app.settingsPath(home: NSHomeDirectory(), environment: ProcessInfo.processInfo.environment)
+        return app.savedShortcut(from: FileManager.default.contents(atPath: path))
     }
 
     /// One press and release of the app's shortcut, delivered to that process
