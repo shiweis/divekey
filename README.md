@@ -23,7 +23,7 @@ Control Skydive on your Mac from your AirPods or other Bluetooth headphones. Squ
 - **Tells you what happened.** A rising chime means Skydive is ready to listen. A falling chime means voice stopped.
 - **Shows its status beside Skydive.** A small **D** next to Skydive’s floating panel mirrors the menu bar icon, so you can see it when the menu bar icon is hidden behind the notch. Click it to open DiveKey.
 
-<img src="docs/images/controls.png" width="510" alt="DiveKey's window on the Controls tab: Voice off, Start Voice and Stop Voice buttons, the AirPods controls switch turned on and the single squeeze gesture.">
+<img src="docs/images/controls.png" width="510" alt="DiveKey's window on the Controls tab: Voice off, Start Voice and Stop Voice buttons, the AirPods controls switch turned on, the single squeeze gesture and Squeeze starts set to Skydive voice.">
 
 DiveKey's window opens from the **D** in the menu bar. **AirPods controls** is the main switch.
 
