@@ -681,12 +681,72 @@ scenario("disarm cancels a pending squeeze across arm and Practice changes", mod
     c.arm(true)
     old?.note(at: stamp)
     c.setTest(false)
+    expect(c.testOnly)
+    // A gesture change restarts the controls and drops the old squeeze too.
     c.setStemMode(.separate)
-    expect(c.testOnly && c.stemMode == .toggle)
+    expect(c.stemMode == .separate && c.stems.isArmed && !c.exclusive && c.stems.squeeze == nil)
+    c.stems.deliver(.pause)
+    DispatchQueue.advance(0.6)
+    expect(!c.hasSession && Sky.presses.isEmpty)
+    c.setStemMode(.toggle)
+    expect(c.stemMode == .toggle && c.stems.isArmed && !c.exclusive)
+    expect(c.stems.squeeze != nil && c.stems.squeeze !== old)
+    old?.note(at: DispatchQueue.time - 0.005)
     c.stems.deliver(.pause)
     DispatchQueue.advance(0.6)
     expect(!c.hasSession && Sky.presses.isEmpty)
     c.arm(false)
+}
+
+scenario("the gesture can change while AirPods controls are on", mode: .toggle, dimCycles: 2) { c in
+    let singleControls = c.stems.controls
+    let filter = c.stems.squeeze
+    c.stems.deliver(.pause) // A squeeze that Bluetooth hasn't confirmed yet.
+    let stamp = DispatchQueue.time - 0.005
+    c.setStemMode(.separate)
+    let doubleControls = c.stems.controls
+    expect(c.stemMode == .separate && c.handsFree && c.keepHandsFree && c.stems.keptBudget == true)
+    expect(doubleControls != nil && doubleControls !== singleControls && c.stems.squeeze == nil)
+    expect(singleControls?.consumes(.pause) == false && doubleControls?.consumes(.next) == true)
+    filter?.note(at: stamp)
+    c.stems.deliver(.next)
+    DispatchQueue.advance(0.6)
+    expect(!c.hasSession && Sky.presses.isEmpty) // Restarted controls wait a second.
+    DispatchQueue.advance(0.5)
+    startListening(c)
+    c.setStemMode(.toggle) // Not while voice is on.
+    expect(c.stemMode == .separate && c.stems.controls === doubleControls)
+    c.stems.deliver(.pause)
+    expectStopped(c)
+    expectArmedIdle(c, doubleControls)
+    c.setStemMode(.toggle)
+    expect(c.stemMode == .toggle && c.handsFree && c.stems.controls !== doubleControls && c.stems.squeeze != nil)
+    c.stems.squeezePress()
+    DispatchQueue.advance(0.6)
+    expect(!c.hasSession && Sky.presses == [true, false])
+    DispatchQueue.advance(0.5)
+    c.stems.squeezePress()
+    DispatchQueue.advance(0.5)
+    expect(c.phase == .live && Sky.presses == [true, false, true])
+    c.stems.squeezePress()
+    DispatchQueue.advance(1.5)
+    expect(!c.hasSession && Sky.presses == [true, false, true, false])
+    c.toggleExclusive()
+}
+
+scenario("a gesture change keeps the dry run's ten minutes", mode: .toggle) { c in
+    c.toggleExclusive()
+    c.setTest(true)
+    c.toggleExclusive()
+    let deadline = c.stems.controls?.practiceDeadline
+    DispatchQueue.advance(5)
+    c.setStemMode(.separate)
+    expect(c.stemMode == .separate && c.exclusive && !c.handsFree && !c.keepHandsFree)
+    expect(deadline != nil && c.stems.controls?.practiceDeadline == deadline)
+    DispatchQueue.advance(590)
+    expect(c.exclusive)
+    DispatchQueue.advance(6)
+    expect(!c.exclusive && !c.stems.isArmed)
 }
 
 scenario("Practice ignores removal while idle and stops on removal after a squeeze", mode: .toggle, dimCycles: 1) { c in

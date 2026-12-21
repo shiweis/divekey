@@ -338,9 +338,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     @objc func setGestures() {
         let index = ui.gestures.indexOfSelectedItem
-        guard !c.hasSession, StemMode.allCases.indices.contains(index) else { render(); return }
+        guard StemMode.allCases.indices.contains(index) else { render(); return }
         c.setStemMode(StemMode.allCases[index])
         prefs.set(c.stemMode.rawValue,forKey:"stemMode")
+        render()
     }
     @objc func setSqueezeTarget() {
         let index = ui.targets.indexOfSelectedItem
