@@ -2423,6 +2423,7 @@ scenario("a squeeze in Claude toggles its dictation and leaves Skydive alone", m
     var sounds = [String]()
     c.sound = { sounds.append($0); return 0.1 }
     c.squeezeTarget = .activeApp
+    c.lowerAudio = false // Dimming has its own scenario.
     ActiveApp.front = claudeFront
     let original = c.stems.controls
     c.stems.deliver(.pause) // Ear removal without a Bluetooth squeeze.
@@ -2458,6 +2459,7 @@ scenario("dictation stopped in the app, by a mute press or by Stop Voice keeps t
     var sounds = [String]()
     c.sound = { sounds.append($0); return 0.1 }
     c.squeezeTarget = .activeApp
+    c.lowerAudio = false // Dimming has its own scenario.
     ActiveApp.front = chatGPTFront
     let original = c.stems.controls
     func dictate() {
@@ -2530,6 +2532,7 @@ scenario("unconfirmed and late dictation starts") { c in
     var sounds = [String]()
     c.sound = { sounds.append($0); return 0.1 }
     c.squeezeTarget = .activeApp
+    c.lowerAudio = false // Dimming has its own scenario.
     ActiveApp.front = claudeFront
     // The app never opens the microphone: no second press, and a warning.
     c.stems.deliver(.next)
@@ -2558,6 +2561,7 @@ scenario("a squeeze while the app already dictates stops it") { c in
     var sounds = [String]()
     c.sound = { sounds.append($0); return 0.1 }
     c.squeezeTarget = .activeApp
+    c.lowerAudio = false // Dimming has its own scenario.
     ActiveApp.front = claudeFront
     ActiveApp.mic = true
     c.stems.deliver(.next)
@@ -2570,6 +2574,7 @@ for quits in [false, true] {
     ActiveApp.reset()
     scenario(quits ? "the app quitting ends dictation" : "losing the controls stops dictation") { c in
         c.squeezeTarget = .activeApp
+        c.lowerAudio = false // Dimming has its own scenario.
         ActiveApp.front = claudeFront
         c.stems.deliver(.next)
         DispatchQueue.advance(0.1)
@@ -2590,8 +2595,51 @@ for quits in [false, true] {
 }
 
 ActiveApp.reset()
+scenario("dictation lowers other audio and fades it back", dimCycles: 3) { c in
+    var sounds = [String]()
+    c.sound = { sounds.append($0); return 0.1 }
+    c.squeezeTarget = .activeApp
+    ActiveApp.front = claudeFront
+    // Another input: dim when the microphone comes on, chime after the ramp.
+    c.stems.deliver(.next)
+    DispatchQueue.advance(0.1)
+    expect(c.dictating && c.stems.levelReads.isEmpty)
+    ActiveApp.mic = true
+    DispatchQueue.advance(0.2)
+    expect(sounds == ["Accepted"])
+    DispatchQueue.advance(0.4)
+    expect(sounds == ["Accepted", "Tink"] && panel(c).kind == .listening)
+    c.stems.deliver(.pause)
+    DispatchQueue.advance(0.1)
+    ActiveApp.mic = false
+    expect(!c.dictating && sounds.last == "Pop")
+    DispatchQueue.advance(1.4)
+    let low = c.stems.levelReads.count
+    DispatchQueue.advance(2)
+    // The AirPods as the microphone: the fade waits for media audio to settle.
+    c.stems.airPodsInputSelected = true
+    c.stems.deliver(.next)
+    DispatchQueue.advance(0.1)
+    expect(c.stems.levelReads.count == low + 1)
+    ActiveApp.mic = true
+    DispatchQueue.advance(0.5)
+    BluetoothEventMonitor.active?.receive?(DispatchQueue.time)
+    DispatchQueue.advance(0.3)
+    expect(sounds.last == "Tink")
+    BluetoothMute.press?()
+    DispatchQueue.advance(0.1)
+    ActiveApp.mic = false
+    expect(!c.dictating && sounds.last == "Pop")
+    DispatchQueue.advance(2)
+    expect(c.stems.levelReads.count > low + 2)
+    DispatchQueue.advance(6)
+    c.toggleExclusive()
+}
+
+ActiveApp.reset()
 scenario("an earbud coming out stops dictation without sending", mode: .toggle) { c in
     c.squeezeTarget = .activeApp
+    c.lowerAudio = false // Dimming has its own scenario.
     c.sendDictation = true
     ActiveApp.front = chatGPTFront
     func dictate() {
@@ -2625,6 +2673,7 @@ scenario("an earbud coming out stops dictation without sending", mode: .toggle) 
 ActiveApp.reset()
 scenario("with the double squeeze gesture, a Pause while the AirPods record doesn't send") { c in
     c.squeezeTarget = .activeApp
+    c.lowerAudio = false // Dimming has its own scenario.
     c.sendDictation = true
     c.stems.airPodsInputSelected = true
     ActiveApp.front = chatGPTFront
@@ -2657,6 +2706,7 @@ scenario("with the AirPods as the microphone, the dictation chime waits for call
     var sounds = [String]()
     c.sound = { sounds.append($0); return 0.1 }
     c.squeezeTarget = .activeApp
+    c.lowerAudio = false // Dimming has its own scenario.
     c.stems.airPodsInputSelected = true
     ActiveApp.front = chatGPTFront
     // The Bluetooth signal arrives after the app's microphone flag.
@@ -2706,6 +2756,7 @@ ActiveApp.reset()
 scenario("dictation borrows the Mac's microphone only with Use the Mac's microphone on",
          mode: .toggle, microphone: dictationMic) { c in
     c.squeezeTarget = .activeApp
+    c.lowerAudio = false // Dimming has its own scenario.
     ActiveApp.front = claudeFront
     // Off, the default: dictation records from the AirPods.
     c.useMacMicrophone = false
@@ -2749,7 +2800,7 @@ scenario("dictation borrows the Mac's microphone only with Use the Mac's microph
 let handoffMic = TestMicrophone()
 ActiveApp.reset()
 scenario("starting Skydive stops dictation and gives its input back first",
-         mode: .toggle, dimCycles: 1, microphone: handoffMic) { c in
+         mode: .toggle, dimCycles: 2, microphone: handoffMic) { c in
     c.squeezeTarget = .activeApp
     ActiveApp.front = chatGPTFront
     c.stems.squeezePress()
@@ -2772,6 +2823,7 @@ scenario("starting Skydive stops dictation and gives its input back first",
 ActiveApp.reset()
 scenario("a shortcut changed in the app is the one pressed") { c in
     c.squeezeTarget = .activeApp
+    c.lowerAudio = false // Dimming has its own scenario.
     ActiveApp.front = claudeFront
     ActiveApp.saved = .chord(KeyChord(accelerator: "Ctrl+Alt+Space")!)
     c.stems.deliver(.next)
@@ -2795,6 +2847,7 @@ for (saved, detail) in [(SavedShortcut.off, "is off"), (.unsupported("Cmd+K Cmd+
         var shown = 0
         c.show = { shown += 1 }
         c.squeezeTarget = .activeApp
+        c.lowerAudio = false // Dimming has its own scenario.
         ActiveApp.front = chatGPTFront
         ActiveApp.saved = saved
         let original = c.stems.controls
@@ -2823,6 +2876,7 @@ scenario("in Claude, a squeeze stop presses Return half a second after its micro
     var sounds = [String]()
     c.sound = { sounds.append($0); return 0.1 }
     c.squeezeTarget = .activeApp
+    c.lowerAudio = false // Dimming has its own scenario.
     c.sendDictation = true
     ActiveApp.front = claudeFront
     dictateInClaude(c)
@@ -2849,6 +2903,7 @@ scenario("only a squeeze stop sends, and a microphone that stays on doesn't", mo
     var sounds = [String]()
     c.sound = { sounds.append($0); return 0.1 }
     c.squeezeTarget = .activeApp
+    c.lowerAudio = false // Dimming has its own scenario.
     ActiveApp.front = claudeFront
     func stopBySqueeze() {
         c.stems.squeezePress()
@@ -2900,6 +2955,7 @@ scenario("only a squeeze stop sends, and a microphone that stays on doesn't", mo
 ActiveApp.reset()
 scenario("another squeeze before Return dictates more instead of sending") { c in
     c.squeezeTarget = .activeApp
+    c.lowerAudio = false // Dimming has its own scenario.
     c.sendDictation = true
     ActiveApp.front = chatGPTFront
     func dictate() {
@@ -2939,6 +2995,7 @@ scenario("in ChatGPT, Return stops dictation and ChatGPT sends once it has the t
     var sounds = [String]()
     c.sound = { sounds.append($0); return 0.1 }
     c.squeezeTarget = .activeApp
+    c.lowerAudio = false // Dimming has its own scenario.
     c.sendDictation = true
     ActiveApp.front = chatGPTFront
     func dictate() {
@@ -2988,6 +3045,7 @@ scenario("in ChatGPT, Return stops dictation and ChatGPT sends once it has the t
 ActiveApp.reset()
 scenario("a failed press warns and ends dictation") { c in
     c.squeezeTarget = .activeApp
+    c.lowerAudio = false // Dimming has its own scenario.
     ActiveApp.front = claudeFront
     ActiveApp.pressWorks = false
     c.stems.deliver(.next)
