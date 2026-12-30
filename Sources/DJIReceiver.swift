@@ -52,9 +52,11 @@ final class DJIReceiver {
         close()
         guard Self.allowed else { state = .needsPermission; return }
         let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
+        // Any consumer control collection, not only the primary one: the phone
+        // receiver's interface has telephony and vendor reports beside it.
         IOHIDManagerSetDeviceMatchingMultiple(manager, MicButton.products.sorted().map { product in
             [kIOHIDVendorIDKey: MicButton.vendor, kIOHIDProductIDKey: product,
-             kIOHIDPrimaryUsagePageKey: MicButton.usagePage, kIOHIDPrimaryUsageKey: 1]
+             kIOHIDDeviceUsagePageKey: MicButton.usagePage, kIOHIDDeviceUsageKey: 1]
         } as CFArray)
         IOHIDManagerSetInputValueMatchingMultiple(manager, [MicButton.volumeUp, MicButton.volumeDown].map { usage in
             [kIOHIDElementUsagePageKey: MicButton.usagePage, kIOHIDElementUsageKey: Int(usage)]

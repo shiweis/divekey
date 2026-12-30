@@ -188,19 +188,19 @@ Single squeeze is the default. A Pause or Play/Pause without a matching Bluetoot
 
 **This is experimental and hasn’t been tested on hardware yet.** A DJI Mic Mini or Mic Mini 2 clipped to your shirt can stand in for the AirPods squeeze.
 
-1. Pair the mic with its USB-C receiver, plug the receiver into the Mac and check that the mic’s light is green.
+1. Link the mic to its USB-C receiver, plug the receiver into the Mac and check that both lights are green. The standard receiver and the small Mobile Receiver for phones, the one with the O/L/H switch, should both work. The Mobile Receiver needs [firmware 02.03.17.00](https://dl.djicdn.com/downloads/MIC_MINI_2/20260421/RN/DJI_Mic_Series_MobileRX_Release_Notes_EN_20260421.pdf) or later for a Mic Mini 2.
 2. Turn on **Controls → DJI Mic button** and allow DiveKey under **Privacy & Security → Input Monitoring**.
 3. Press the linking button on the mic once, wait for the rising chime and speak. Press once more to stop.
 
 A press starts what **Squeeze starts** names: Skydive voice, or dictation when Claude or ChatGPT is in front, which **Send when dictation stops** then sends. For that session DiveKey makes the DJI receiver the Mac’s default input and gives the previous one back afterwards, whatever **Use the Mac’s microphone** says. AirPods aren’t needed. If they’re connected, they stay in media audio, and a squeeze and the button can each stop what the other started.
 
-- **Press once, not twice.** Two quick presses switch the mic between its receiver and Bluetooth, and holding the button for two seconds starts pairing. DiveKey counts a burst as one press and ignores a long one, but it can’t stop the mic from switching. If the light turns blue, double-press to return to the receiver.
+- **Press once, not twice.** Two quick presses switch the mic between its receiver and Bluetooth, and holding the button for two seconds starts pairing. DiveKey counts a burst as one press and ignores a long one, but it can’t stop the mic from switching. If the mic’s light turns blue, double-press to return to the receiver. The Mobile Receiver has a blue mode too, for other DJI mics. Double-press its own button to go back to green.
 - **Over Bluetooth alone it doesn’t work.** A mic paired straight to the Mac, without the receiver, doesn’t send its button as a key.
 - **The button no longer changes the volume.** The receiver reports a press as a volume key. While the switch is on, DiveKey takes that key over from the receiver. The volume keys on your keyboard aren’t affected. If another app already holds the receiver’s button, DiveKey says so.
 - **Unplugging the receiver stops voice** that the button started, so the Mac doesn’t go on listening through another microphone. Dictation stops without sending.
 - Presses are ignored while the Mac or its display sleeps or the screen is locked.
 
-The receiver’s USB numbers and button reports were first documented by other open-source projects, including [mic2codex](https://github.com/taylor-xy0827/mic2codex), [MicFlow](https://github.com/Lucas-learner/MicFlow) and [dji-vibe-mic](https://github.com/Misakago/dji-vibe-mic). DiveKey shares no code with them and has no affiliation with DJI.
+The receiver’s USB numbers and button reports were first documented by other open-source projects, including [mic2codex](https://github.com/taylor-xy0827/mic2codex), [MicFlow](https://github.com/Lucas-learner/MicFlow), [dji-vibe-mic](https://github.com/Misakago/dji-vibe-mic) and, for the Mobile Receiver, [Lavdeck](https://github.com/piedol/lavdeck). DiveKey shares no code with them and has no affiliation with DJI.
 
 ## Tested devices
 

@@ -6,7 +6,8 @@ import Foundation
 struct MicButton {
     static let vendor = 0x2CA3
     /// DJI's vendor number also covers its drones and cameras. These products
-    /// are its microphone receivers.
+    /// are its microphone receivers. The standard receiver and the small Mobile
+    /// Receiver for phones are both 4011.
     static let products: Set<Int> = [0x4011, 0x4015, 0x4115]
     static let usagePage = 0x0C
     static let volumeUp: UInt32 = 0xE9
