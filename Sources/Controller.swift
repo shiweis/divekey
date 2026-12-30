@@ -7,6 +7,11 @@ final class Controller {
     private let voiceInput: VoiceInput
     private var selectingInput = false
     private var selectedInput: String?
+    /// The microphone this Skydive session borrows, if any.
+    private var sessionMic: BorrowedMic?
+    /// The DJI Mic's button started what runs now. Losing its receiver then
+    /// stops it, or another microphone would take over.
+    private(set) var startedByMicButton = false
     private(set) var inputWarning: String?
     var useMacMicrophone = false {
         didSet { inputWarning = nil }
@@ -59,9 +64,9 @@ final class Controller {
     private(set) var dictation: DictationSession?
     var dictating: Bool { dictation != nil }
     private var dictationTag = 0
-    /// Dictation switched the default input to the Mac's microphone and owes
-    /// the previous one back. The tag cancels a pending restore.
-    private var dictationInput = false
+    /// Dictation switched the default input to this microphone and owes the
+    /// previous one back. The tag cancels a pending restore.
+    private var dictationInput: BorrowedMic?
     private var dictationInputTag = 0
     /// Times the start chime when dictation records from the AirPods, which
     /// drop sound while they switch to call audio.
@@ -163,13 +168,13 @@ final class Controller {
         let line = stems.routeSummary
         if line != lastRoute { trace(line); lastRoute = line }
     }
-    private func captureMediaLevel() {
+    private func captureMediaLevel(borrowing mic: BorrowedMic?) {
         // During a quick restart the slider can still be showing call volume.
         // Keep the original reference and cancel the pending release.
         let previous = airPodsFade
         airPodsFade = nil
         if ducking.canFade { audioGeneration += 1 }
-        guard lowerAudio, !useMacMicrophone, let device = stems.armedOutput,
+        guard lowerAudio, mic == nil, let device = stems.armedOutput,
               stems.airPodsInputSelected else { return }
         if let previous, previous.device == device, ducking.canFade {
             airPodsFade = previous
@@ -483,7 +488,7 @@ final class Controller {
         let via = command.rawValue
         guard sendDictation, dictation?.heard == true else { stopDictation(via); return }
         guard let filter = stems.squeeze else {
-            let removal = !dictationInput && stems.airPodsInputSelected
+            let removal = dictationInput == nil && stems.airPodsInputSelected
             if removal { trace("Media \(via) while the AirPods record · stopping without sending") }
             stopDictation(via, send: !removal)
             if removal { noteUnsent() }
@@ -499,7 +504,7 @@ final class Controller {
     }
 
     private func noteUnsent() {
-        info = "Stopped without sending: that wasn’t a squeeze. Squeeze again to dictate."
+        info = "Stopped without sending: that wasn’t a squeeze. \(startedByMicButton ? "Press" : "Squeeze") again to dictate."
         update()
     }
 
@@ -508,16 +513,62 @@ final class Controller {
     /// A squeeze goes to the app in front when the person chose that and the
     /// app has its own dictation shortcut. A dry run never presses keys.
     private func squeezeStart(_ command: StemCommand) {
-        if squeezeTarget == .activeApp, !testOnly,
-           stems.controls?.permitsStart(practice: testOnly, command: command, brief: false) != false,
-           let front = ActiveApp.front, let app = DictationApp.matching(front.bundle) {
-            startDictation(app, pid: front.pid, via: command.rawValue)
+        if stems.controls?.permitsStart(practice: testOnly, command: command, brief: false) != false,
+           let (app, pid) = dictationInFront {
+            startDictation(app, pid: pid, via: command.rawValue, mic: useMacMicrophone ? .mac : nil)
         } else {
             start(command.rawValue, command: command)
         }
     }
 
-    private func startDictation(_ found: DictationApp, pid: pid_t, via: String) {
+    /// The app in front, when a squeeze or a press of the DJI Mic's button
+    /// should dictate into it.
+    private var dictationInFront: (DictationApp, pid_t)? {
+        guard squeezeTarget == .activeApp, !testOnly, let front = ActiveApp.front,
+              let app = DictationApp.matching(front.bundle) else { return nil }
+        return (app, front.pid)
+    }
+
+    // MARK: The button on a DJI Mic
+
+    /// One press. It starts what a squeeze starts, recording from the DJI mic,
+    /// and stops whatever DiveKey started. It needs no AirPods.
+    func micButton() {
+        let via = "DJI Mic button"
+        guard !suspended else {
+            trace("\(via) · ignored · Mac asleep or locked")
+            return
+        }
+        if dictating { stopDictation(via, send: true); return }
+        if hasSession { stop(via); return }
+        if waitingForAirPods {
+            // The wait blocks every start. AirPods controls still come back
+            // with the AirPods, once this session is over.
+            lost("\(via) · AirPods controls paused", rearm: true)
+            rearmHandsFree(via)
+        }
+        if let (app, pid) = dictationInFront {
+            startDictation(app, pid: pid, via: via, mic: .dji)
+        } else {
+            start(via, mic: .dji)
+        }
+    }
+
+    /// The receiver was unplugged. macOS falls back to another microphone, so
+    /// stop what the mic's button started instead of listening through that.
+    func micReceiverLost() {
+        guard startedByMicButton else { return }
+        let via = "DJI receiver unplugged"
+        if dictating {
+            stopDictation(via)
+            info = "Stopped without sending: the DJI receiver was unplugged."
+            update()
+        } else if hasSession {
+            stop(via)
+        }
+    }
+
+    private func startDictation(_ found: DictationApp, pid: pid_t, via: String, mic: BorrowedMic?) {
         guard !hasSession, !dictating, !waitingForAirPods else { return }
         stems.squeeze?.cancel()
         // Another squeeze before the text arrived means more to say.
@@ -531,6 +582,7 @@ final class Controller {
         dictationTag += 1
         let tag = dictationTag
         dictation = DictationSession(app: app, pid: pid, started: now)
+        startedByMicButton = mic == .dji
         stems.controls?.setBusy(true)
         trace("\(app.name) dictation start · \(via)")
         if sound("Accepted") > 0 { trace("Squeeze cue · starting \(app.name) dictation") }
@@ -550,7 +602,9 @@ final class Controller {
                 self.stopDictation(via, send: true)
                 return
             }
-            self.selectDictationInput(tag) { [weak self] in self?.pressStart(app, pid: pid, tag: tag) }
+            self.selectDictationInput(mic, tag: tag) { [weak self] in
+                self?.pressStart(app, pid: pid, tag: tag, mic: mic)
+            }
         }
     }
 
@@ -558,21 +612,23 @@ final class Controller {
     /// that record switch to call audio, where a squeeze arrives as a mute
     /// press that macOS also tries on an app that can't be muted from AirPods,
     /// showing "Cannot control mic". The Mac's microphone keeps the AirPods in
-    /// media audio. If it can't be selected, dictation uses the current input.
-    private func selectDictationInput(_ tag: Int, then press: @escaping () -> Void) {
-        if dictationInput || !useMacMicrophone {
+    /// media audio. The DJI Mic's button borrows the DJI mic the same way. If
+    /// it can't be selected, dictation uses the current input.
+    private func selectDictationInput(_ mic: BorrowedMic?, tag: Int, then press: @escaping () -> Void) {
+        guard let mic, mic != dictationInput else {
             dictationInputTag += 1 // Keeps an input still held from the last dictation.
             press()
             return
         }
-        dictationInput = true
-        trace("Mac microphone · selecting input for dictation")
-        voiceInput.select { [weak self] uid in
+        releaseDictationInput()
+        dictationInput = mic
+        trace("\(mic.name) · selecting input for dictation")
+        voiceInput.select(mic) { [weak self] uid in
             guard let self else { return }
             if let uid, self.voiceInput.isCurrent(uid) {
-                self.trace("Mac microphone · default input confirmed")
+                self.trace("\(mic.name) · default input confirmed")
             } else {
-                self.trace("Mac microphone · unavailable · dictating with the current input")
+                self.trace("\(mic.name) · unavailable · dictating with the current input")
                 self.releaseDictationInput()
             }
             guard self.dictationTag == tag, self.dictating else { self.releaseDictationInput(); return }
@@ -580,13 +636,13 @@ final class Controller {
         }
     }
 
-    private func pressStart(_ app: DictationApp, pid: pid_t, tag: Int) {
+    private func pressStart(_ app: DictationApp, pid: pid_t, tag: Int, mic: BorrowedMic?) {
         // Read the route before the app can start switching Bluetooth modes.
         dictationCue = nil
-        if !dictationInput, stems.airPodsInputSelected, let output = StemInput.airPodsOutputID, cuesEnabled() {
+        if dictationInput == nil, stems.airPodsInputSelected, let output = StemInput.airPodsOutputID, cuesEnabled() {
             dictationCue = CallAudioCue(output: output, patience: CallAudioCue.squeezePatience)
         }
-        captureMediaLevel()
+        captureMediaLevel(borrowing: mic)
         guard ActiveApp.press(app.shortcut, pid: pid) else {
             endDictation("Check \(app.name)", cue: "Basso", info: "DiveKey couldn’t press \(app.label) in \(app.name).")
             return
@@ -639,7 +695,7 @@ final class Controller {
                     self.dictation = session
                     self.trace("\(name) dictation · microphone on")
                     self.state = "Dictating in \(name)"
-                    self.info = "Squeeze once to stop. The text goes into \(name)’s message box."
+                    self.info = "\(self.startedByMicButton ? "Press the mic’s button" : "Squeeze once") to stop. The text goes into \(name)’s message box."
                     self.dictationStartCue(name, tag: tag)
                     self.observeDictationStops(tag)
                     self.update()
@@ -743,7 +799,7 @@ final class Controller {
         let native = sends && app.sendsWhileDictating
         trace("\(app.name) dictation stop · \(via)")
         state = "Dictation off"
-        info = "Stopped in \(app.name). Squeeze again to dictate."
+        info = "Stopped in \(app.name). \(startedByMicButton ? "Press" : "Squeeze") again to dictate."
         stopCue("Pop", afterVoice: true)
         if sends && !native { beginSend(session) }
         update()
@@ -776,7 +832,7 @@ final class Controller {
             return
         }
         trace("\(app.name) · pressed \(DictationSend.key.label) to stop and send")
-        info = "\(app.name) sends once it has the text. Squeeze again to dictate."
+        info = "\(app.name) sends once it has the text. \(startedByMicButton ? "Press" : "Squeeze") again to dictate."
         update()
         DispatchQueue.main.asyncAfter(deadline: .now() + DictationSend.returnStopLimit) { [weak self] in
             guard let self, self.dictationTag == tag else { return }
@@ -826,14 +882,14 @@ final class Controller {
     /// input to the AirPods. A stop before the start was confirmed waits out
     /// a late start too.
     private func restoreDictationInput(_ session: DictationSession) {
-        guard dictationInput else { return }
+        guard dictationInput != nil else { return }
         let notBefore = session.heard ? now : session.started + DictationSession.confirmLimit
         restoreDictationInput(session, tag: dictationInputTag, notBefore: notBefore, giveUpAt: now + 8)
     }
 
     private func restoreDictationInput(_ session: DictationSession, tag: Int, notBefore: Double, giveUpAt: Double) {
         readDictation(session.app, pid: session.pid) { [weak self] recording, running in
-            guard let self, self.dictationInput, self.dictationInputTag == tag else { return }
+            guard let self, self.dictationInput != nil, self.dictationInputTag == tag else { return }
             if !running || self.now >= giveUpAt || (recording == false && self.now >= notBefore) {
                 self.releaseDictationInput()
                 return
@@ -890,7 +946,7 @@ final class Controller {
             return
         }
         trace("\(name) · pressed \(DictationSend.key.label) to send · waited \(String(format: "%.1f", send.wait)) s")
-        info = "Pressed Return in \(name) to send. Squeeze again to dictate."
+        info = "Pressed Return in \(name) to send. \(startedByMicButton ? "Press" : "Squeeze") again to dictate."
         update()
     }
 
@@ -906,10 +962,10 @@ final class Controller {
     }
 
     private func releaseDictationInput() {
-        guard dictationInput else { return }
-        dictationInput = false
+        guard let mic = dictationInput else { return }
+        dictationInput = nil
         dictationInputTag += 1
-        voiceInput.release { [weak self] in self?.reportRelease($0) }
+        voiceInput.release { [weak self] in self?.reportRelease($0, mic) }
     }
 
     func arm(_ value: Bool) {
@@ -1359,7 +1415,8 @@ final class Controller {
         trace("AirPods controls off")
         route()
     }
-    func start(_ via: String, briefTest: Bool = false, command: StemCommand? = nil) {
+    /// `mic` is the microphone to borrow, instead of the choice in Settings.
+    func start(_ via: String, briefTest: Bool = false, command: StemCommand? = nil, mic: BorrowedMic? = nil) {
         guard !hasSession, !waitingForAirPods, !(testOnly && briefTest) else { return }
         if externalVoice { check(); show(); return }
         // Skydive and an app's dictation never listen at once, and Skydive
@@ -1382,6 +1439,8 @@ final class Controller {
             }
         }
         stems.squeeze?.cancel()
+        sessionMic = mic ?? (useMacMicrophone ? .mac : nil)
+        startedByMicButton = mic == .dji
         history = [via]
         let kind = handsFree ? "AirPods controls" : (briefTest ? "2s test" : (testOnly ? "Dry run" : "Live"))
         trace("\(kind) start · \(via) · \(stemMode.rawValue) · Bluetooth option \(bluetoothStop) · motion \(motion)")
@@ -1429,13 +1488,13 @@ final class Controller {
         voice.begin(now, launching: cold)
         version += 1
         let tag = version
-        if command != nil, sound("Accepted") > 0 { trace("Squeeze cue · starting voice") }
+        if command != nil || startedByMicButton, sound("Accepted") > 0 { trace("Squeeze cue · starting voice") }
         // Read the route before Skydive can start switching Bluetooth modes.
-        airPodsAtStart = !useMacMicrophone && stems.airPodsInputSelected ? StemInput.airPodsOutputID : nil
+        airPodsAtStart = sessionMic == nil && stems.airPodsInputSelected ? StemInput.airPodsOutputID : nil
         // A squeeze start always has the switch to call audio ahead of it,
         // whether or not Skydive shows Connecting on the way.
         if cold || command != nil { watchCallAudio(afterSqueeze: command != nil) }
-        captureMediaLevel()
+        captureMediaLevel(borrowing: sessionMic)
         update()
         if brief {
             DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(12)) { [weak self] in
@@ -1445,7 +1504,7 @@ final class Controller {
         }
         // A cold launch can activate voice by itself. For a running Skydive
         // wait for a quiet menu before touching the system microphone.
-        if useMacMicrophone {
+        if sessionMic != nil {
             inputWarning = nil
             if cold { prepareInput(tag, launch: true) }
             else { tick(tag) }
@@ -1453,19 +1512,24 @@ final class Controller {
         else { launchSkydive(tag) }
     }
     private func prepareInput(_ tag: Int, launch: Bool) {
+        guard let mic = sessionMic else { return }
         selectingInput = true
-        trace("Mac microphone · selecting input")
-        voiceInput.select { [weak self] uid in
+        trace("\(mic.name) · selecting input")
+        voiceInput.select(mic) { [weak self] uid in
             guard let self, tag == self.version, self.phase == .opening else { return }
             guard let uid, self.voiceInput.isCurrent(uid) else {
                 self.voice = Voice()
-                self.inputWarning = "Mac mic unavailable. Check Sound → Input or turn this off."
-                self.fail("Check Sound → Input or turn off Use Mac microphone and retry.")
+                if mic == .mac {
+                    self.inputWarning = "Mac mic unavailable. Check Sound → Input or turn this off."
+                    self.fail("Check Sound → Input or turn off Use Mac microphone and retry.")
+                } else {
+                    self.fail("The DJI mic isn’t available as a sound input. Check Sound → Input and replug its receiver.")
+                }
                 return
             }
             self.selectingInput = false
             self.selectedInput = uid
-            self.trace("Mac microphone · default input confirmed")
+            self.trace("\(mic.name) · default input confirmed")
             // Never reuse an AX snapshot from before the switch.
             if launch && Sky.running == nil {
                 self.launchSkydive(tag)
@@ -1484,15 +1548,16 @@ final class Controller {
         guard selectingInput || selectedInput != nil else { return }
         selectingInput = false
         selectedInput = nil
-        voiceInput.release { [weak self] in self?.reportRelease($0) }
+        let mic = sessionMic ?? .mac
+        voiceInput.release { [weak self] in self?.reportRelease($0, mic) }
     }
-    private func reportRelease(_ result: VoiceInput.Result) {
+    private func reportRelease(_ result: VoiceInput.Result, _ mic: BorrowedMic) {
         switch result {
-        case .restored: trace("Mac microphone · previous input restored")
-        case .changed: trace("Mac microphone · keeping changed input")
+        case .restored: trace("\(mic.name) · previous input restored")
+        case .changed: trace("\(mic.name) · keeping changed input")
         case .unavailable:
             inputWarning = "Couldn’t restore the previous mic. Check Sound → Input."
-            trace("Mac microphone · restore unavailable")
+            trace("\(mic.name) · restore unavailable")
             update()
         }
     }
@@ -1596,7 +1661,7 @@ final class Controller {
         if (before == .opening || before == .starting) && s.indicator == "Connecting" {
             watchCallAudio()
         }
-        if before == .opening, useMacMicrophone, selectedInput == nil, s.quiet {
+        if before == .opening, sessionMic != nil, selectedInput == nil, s.quiet {
             prepareInput(tag, launch: false)
             return
         }
@@ -1765,7 +1830,8 @@ final class Controller {
 
     private func showListening(_ s: Reading) {
         state = s.input == true ? "Listening" : "Voice on"
-        info = handsFree ? "Squeeze once to stop · AirPods controls stay on." :
+        info = startedByMicButton ? "Voice on · Press the mic’s button to stop." :
+            handsFree ? "Squeeze once to stop · AirPods controls stay on." :
             (brief ? "Voice test · Stopping in 2 seconds." : "Voice on · Use Stop Voice when you’re done.")
     }
 }

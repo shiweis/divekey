@@ -5,6 +5,8 @@ import IOKit.audio
 protocol MicrophoneRouting {
     var defaultInputUID: String? { get }
     var builtInInputUID: String? { get }
+    /// The DJI receiver's input while it's plugged in.
+    var receiverInputUID: String? { get }
 
     /// Call off the main thread. Returns true only after verifying the new input.
     func setDefaultInput(_ uid: String, replacing expected: String) -> Bool
@@ -26,6 +28,17 @@ struct MacMicrophone: MicrophoneRouting {
                   let uid = inputUID(device), let streams = try? device.streams,
                   streams.contains(where: isMicrophone) else { return nil }
             return uid
+        }
+        return candidates.count == 1 ? candidates.first : nil
+    }
+
+    var receiverInputUID: String? {
+        guard let devices = try? system.devices else { return nil }
+        let candidates = devices.compactMap { device -> String? in
+            guard (try? device.transportType) == kAudioDeviceTransportTypeUSB,
+                  MicButton.isReceiver(name: (try? device.name) ?? "", model: (try? device.modelUID) ?? "")
+            else { return nil }
+            return inputUID(device)
         }
         return candidates.count == 1 ? candidates.first : nil
     }

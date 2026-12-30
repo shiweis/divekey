@@ -30,6 +30,11 @@ final class Dashboard: NSView {
     let targets = NSPopUpButton(frame: .zero, pullsDown: false)
     private let targetHint = Dashboard.text("", .caption, width: inner, lines: 4)
     private let guidance = Dashboard.text("", .caption, width: inner, lines: 3, reserve: 2)
+    let micButton = NSSwitch()
+    private let micButtonHint = Dashboard.text("", .caption, width: inner - 60, lines: 3)
+    private var micAccess: NSButton!
+    /// What the DJI receiver reports. The app sets it before each render.
+    var micState = DJIReceiver.State.off
     private let shortcuts = Dashboard.text("", .caption, width: inner, lines: 2)
 
     // Settings
@@ -106,6 +111,12 @@ final class Dashboard: NSView {
         targets.action = #selector(App.setSqueezeTarget)
         sendDictation = check("Send when dictation stops", #selector(App.setSendDictation))
         sendDictation.toolTip = "The stop squeeze sends the message too. ChatGPT gets Return while it dictates and sends once it has the text. Claude gets Return half a second after its microphone turns off. Stopping in the app or with a button never sends."
+        micButton.target = app
+        micButton.action = #selector(App.setMicButton)
+        micButton.setAccessibilityLabel("DJI Mic button")
+        micButton.toolTip = "Listens to the button on a DJI Mic Mini through its USB receiver. While on, the button doesn’t change the Mac’s volume."
+        micAccess = push("Allow Input Monitoring…", #selector(App.allowMicButton))
+        micAccess.toolTip = "macOS needs this permission before an app can read the receiver’s button. DiveKey opens only the receiver, never a keyboard."
         let choices = NSGridView(views: [
             [Self.text("Gesture", .body), gestures],
             [Self.text("Squeeze starts", .body), targets],
@@ -117,7 +128,10 @@ final class Dashboard: NSView {
         let controls = Self.column([
             Self.full(Self.row([Self.column([Self.text("AirPods controls", .section), airPodsState], spacing: 1),
                                 Self.spacer(), airPods])),
-            choices, targetHint, guidance, Self.rule(), shortcuts
+            choices, targetHint, guidance, Self.rule(),
+            Self.full(Self.row([Self.column([Self.text("DJI Mic button", .section), micButtonHint, micAccess], spacing: 4),
+                                Self.spacer(), micButton], align: .top)),
+            Self.rule(), shortcuts
         ], spacing: 10)
 
         // Settings: the standard macOS form, group labels on the left.
@@ -298,9 +312,11 @@ final class Dashboard: NSView {
         stop.bezelColor = (busy || c.externalVoice) && !simulated ? .systemRed : nil
 
         renderControls(c, trusted: trusted)
+        renderMicButton(c)
         renderSettings(c, busy: busy)
         renderDiagnostics(c, trusted: trusted, busy: busy, waiting: waiting)
-        drawStatus(status, item: item, armed: c.stems.isArmed, paused: c.waitingForAirPods || c.rearmPending)
+        // A filled D means a squeeze or the mic's button reaches DiveKey.
+        drawStatus(status, item: item, armed: c.stems.isArmed || micState == .ready, paused: c.waitingForAirPods || c.rearmPending)
         fitWindow()
     }
 
@@ -402,6 +418,26 @@ final class Dashboard: NSView {
         }
     }
 
+    private func renderMicButton(_ c: Controller) {
+        micButton.state = micState == .off ? .off : .on
+        micAccess.isHidden = micState != .needsPermission
+        let starts = c.testOnly ? "a dry run" : c.squeezeTarget == .activeApp ?
+            "dictation in Claude or ChatGPT, or Skydive voice elsewhere" : "Skydive voice"
+        switch micState {
+        case .off:
+            micButtonHint.stringValue = "Talk and stop with the button on a DJI Mic Mini instead of a squeeze."
+        case .needsPermission:
+            micButtonHint.stringValue = "Turn on DiveKey in Privacy & Security → Input Monitoring. If it stays off here, quit and reopen DiveKey."
+        case .unplugged:
+            micButtonHint.stringValue = "Plug the mic’s USB receiver into this Mac. The button can’t reach DiveKey over Bluetooth."
+        case .busy:
+            micButtonHint.stringValue = "Another app is using the receiver’s button. Quit it, then turn this off and on."
+        case .ready:
+            micButtonHint.stringValue = "Press once to start \(starts). Press again to stop. Records from the DJI mic."
+        }
+        micButtonHint.textColor = micState == .needsPermission || micState == .busy ? .systemOrange : .secondaryLabelColor
+    }
+
     private func renderSettings(_ c: Controller, busy: Bool) {
         lowerAudio.state = c.lowerAudio ? .on : .off
         lowerAudio.isEnabled = !busy
@@ -484,7 +520,8 @@ final class Dashboard: NSView {
         item.button?.image = image ?? (filled ? DiveKeyIcon.armed : DiveKeyIcon.idle)
         item.button?.contentTintColor = symbol == nil ? nil : tint
         let warning = status.kind == .caution || status.kind == .danger
-        let summary = "DiveKey · \(status.title) · " + (warning ? status.detail : "AirPods controls " + airPodsState.stringValue.lowercased())
+        let summary = "DiveKey · \(status.title) · " + (warning ? status.detail :
+            "AirPods controls " + airPodsState.stringValue.lowercased() + (micState == .ready ? " · DJI Mic button on" : ""))
         item.button?.toolTip = summary
         item.button?.setAccessibilityLabel(summary)
         // The badge sits on a dark circle and is too small for shape alone, so

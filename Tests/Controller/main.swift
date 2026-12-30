@@ -179,6 +179,7 @@ final class BluetoothEventMonitor {
 final class TestMicrophone: MicrophoneRouting {
     var defaultInputUID: String? = "airpods"
     var builtInInputUID: String? = "mac"
+    var receiverInputUID: String?
     var reject = false
     var writes = [String]()
     var onSelection: (() -> Void)?
@@ -3159,3 +3160,181 @@ scenario("a failed press warns and ends dictation") { c in
     c.toggleExclusive()
 }
 ActiveApp.reset()
+
+// MARK: The button on a DJI Mic
+
+func djiMic() -> TestMicrophone {
+    let mic = TestMicrophone()
+    mic.receiverInputUID = "dji"
+    return mic
+}
+
+for controlsOn in [true, false] {
+    let mic = djiMic()
+    scenario("the DJI Mic button starts and stops Skydive from its own microphone · AirPods controls \(controlsOn)",
+             mode: .toggle, dimCycles: controlsOn ? 2 : 0, microphone: mic) { c in
+        Sky.allowKeyboardLaunch = true
+        defer { Sky.allowKeyboardLaunch = false }
+        c.useMacMicrophone = false
+        Sky.beforeStart = { expect(mic.defaultInputUID == "dji") }
+        if !controlsOn { c.toggleExclusive() }
+        var sounds = [String]()
+        c.sound = { sounds.append($0); return 0.1 }
+        for round in 1...2 {
+            c.micButton()
+            DispatchQueue.advance(1)
+            expect(c.phase == .live && Sky.presses.count == round * 2 - 1 && c.startedByMicButton)
+            expect(panel(c).kind == .listening && c.info.contains("mic’s button"))
+            expect(sounds.first == "Accepted" && sounds.contains("Tink"))
+            expect(mic.defaultInputUID == "dji")
+            c.micButton()
+            DispatchQueue.advance(3)
+            expect(!c.hasSession && !Sky.active && Sky.presses.count == round * 2 && sounds.last == "Pop")
+            expect(mic.defaultInputUID == "airpods" && mic.writes.count == round * 2)
+            expect(c.handsFree == controlsOn)
+        }
+        if controlsOn { c.toggleExclusive() }
+    }
+}
+
+ActiveApp.reset()
+do {
+    let mic = djiMic()
+    scenario("the DJI Mic button dictates in the app in front and sends", mode: .toggle, microphone: mic) { c in
+        c.useMacMicrophone = false
+        c.lowerAudio = false // Dimming has its own scenario.
+        c.squeezeTarget = .activeApp
+        c.sendDictation = true
+        ActiveApp.front = claudeFront
+        ActiveApp.onPress = { expect(mic.defaultInputUID == "dji" || !c.dictating) }
+        c.micButton()
+        DispatchQueue.advance(0.1)
+        expect(c.dictating && ActiveApp.presses == ["⌘D 42"] && mic.writes == ["dji"])
+        ActiveApp.mic = true
+        DispatchQueue.advance(0.5)
+        expect(panel(c).title == "Dictating in Claude" && c.info.contains("mic’s button"))
+        c.micButton()
+        DispatchQueue.advance(0.1)
+        expect(!c.dictating && ActiveApp.presses.count == 2 && c.sending != nil && mic.defaultInputUID == "dji")
+        ActiveApp.mic = false
+        DispatchQueue.advance(1.5)
+        expect(ActiveApp.presses == ["⌘D 42", "⌘D 42", "↩ 42"] && mic.writes == ["dji", "airpods"])
+        // A squeeze stops what the button started, and the button what a squeeze started.
+        c.micButton()
+        DispatchQueue.advance(0.1)
+        ActiveApp.mic = true
+        DispatchQueue.advance(0.5)
+        c.stems.squeezePress()
+        DispatchQueue.advance(0.7)
+        ActiveApp.mic = false
+        DispatchQueue.advance(2)
+        expect(!c.dictating && ActiveApp.presses.count == 6 && mic.defaultInputUID == "airpods")
+        c.stems.squeezePress()
+        DispatchQueue.advance(0.1)
+        ActiveApp.mic = true
+        DispatchQueue.advance(1.5)
+        expect(c.dictating && !c.startedByMicButton && mic.writes.count == 4)
+        c.micButton()
+        DispatchQueue.advance(0.1)
+        ActiveApp.mic = false
+        DispatchQueue.advance(2)
+        expect(!c.dictating && ActiveApp.presses.count == 9 && mic.writes.count == 4)
+        ActiveApp.onPress = nil
+        // Another app in front: Skydive, as for a squeeze.
+        ActiveApp.front = ActiveApp.Front(pid: 7, bundle: "com.apple.Terminal")
+        Sky.beforeStart = { expect(mic.defaultInputUID == "dji") }
+        c.micButton()
+        DispatchQueue.advance(1)
+        expect(c.phase == .live && ActiveApp.presses.count == 9)
+        c.micButton()
+        DispatchQueue.advance(3)
+        expect(!c.hasSession && mic.defaultInputUID == "airpods")
+        c.toggleExclusive()
+    }
+}
+
+ActiveApp.reset()
+for dictates in [false, true] {
+    let mic = djiMic()
+    scenario("unplugging the DJI receiver stops what its button started · dictation \(dictates)",
+             mode: .toggle, microphone: mic) { c in
+        c.useMacMicrophone = false
+        c.lowerAudio = false // Dimming has its own scenario.
+        c.sendDictation = true
+        Sky.beforeStart = nil
+        if dictates { c.squeezeTarget = .activeApp; ActiveApp.front = claudeFront }
+        // Nothing running, or started another way: nothing to stop.
+        c.micReceiverLost()
+        c.start("Keyboard")
+        DispatchQueue.advance(1)
+        c.micReceiverLost()
+        expect(c.phase == .live)
+        c.stop("Keyboard")
+        DispatchQueue.advance(3)
+        expect(!c.hasSession && Sky.presses == [true, false])
+        c.micButton()
+        DispatchQueue.advance(0.5)
+        if dictates { ActiveApp.mic = true }
+        DispatchQueue.advance(0.5)
+        expect(dictates ? c.dictating : c.phase == .live)
+        // macOS moves the default input when the device goes.
+        mic.receiverInputUID = nil
+        mic.defaultInputUID = "mac"
+        c.micReceiverLost()
+        ActiveApp.mic = false
+        DispatchQueue.advance(3)
+        expect(!c.dictating && !c.hasSession && !Sky.active && c.sending == nil)
+        expect(mic.defaultInputUID == "mac" && mic.writes == ["dji"])
+        expect(ActiveApp.presses.isEmpty == !dictates && !ActiveApp.presses.contains("↩ 42"))
+        c.toggleExclusive()
+    }
+    ActiveApp.reset()
+}
+
+do {
+    let mic = TestMicrophone()
+    scenario("without the DJI mic as an input, its button doesn't start Skydive", mode: .toggle, microphone: mic) { c in
+        c.useMacMicrophone = false
+        c.micButton()
+        DispatchQueue.advance(2)
+        expect(!c.hasSession && Sky.presses.isEmpty && mic.writes.isEmpty && c.info.contains("DJI mic"))
+    }
+}
+
+scenario("the DJI Mic button does nothing while the Mac is locked or asleep", mode: .toggle) { c in
+    c.suspend("Locked")
+    c.micButton()
+    DispatchQueue.advance(2)
+    expect(!c.hasSession && Sky.presses.isEmpty)
+    c.resume("Unlocked")
+    DispatchQueue.advance(3)
+    expect(c.handsFree)
+    c.toggleExclusive()
+}
+
+do {
+    let mic = djiMic()
+    scenario("the DJI Mic button works while DiveKey waits for the AirPods, which still come back",
+             mode: .toggle, microphone: mic) { c in
+        Sky.allowKeyboardLaunch = true
+        defer { Sky.allowKeyboardLaunch = false }
+        c.useMacMicrophone = false
+        c.resumeOnReturn = true
+        Sky.beforeStart = { expect(mic.defaultInputUID == "dji") }
+        mic.defaultInputUID = "mac"
+        c.stems.airPodsInputSelected = false
+        c.stems.loseOutput()
+        DispatchQueue.advance(1)
+        expect(c.waitingForAirPods)
+        c.micButton()
+        DispatchQueue.advance(1)
+        expect(c.phase == .live && !c.waitingForAirPods && c.keepHandsFree)
+        c.micButton()
+        DispatchQueue.advance(3)
+        expect(!c.hasSession && mic.defaultInputUID == "mac" && c.rearmPending)
+        StemInput.select(1)
+        DispatchQueue.advance(5)
+        expect(c.handsFree)
+        c.toggleExclusive()
+    }
+}

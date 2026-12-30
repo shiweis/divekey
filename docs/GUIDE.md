@@ -22,10 +22,11 @@ DiveKey needs one permission for live use, Accessibility. The rest are optional 
 | **Open Anyway**, downloaded releases only | Releases aren't notarized, so macOS blocks the first launch. Builds from source skip this. | **Privacy & Security → Security**. See [Install a published build](DISTRIBUTION.md#install-a-published-build). |
 | **Accessibility**, required for live use | Choosing Start Voice and Stop Voice in Skydive's Session menu and reading whether voice is on. With [dictation in the app in front](#dictation-in-the-app-in-front), also pressing that app's dictation shortcut, and Return with **Send when dictation stops** | **Privacy & Security → Device Control and Data Access** on macOS 27, **Accessibility** on macOS 26. See [Turn on Accessibility](#turn-on-accessibility). |
 | **An administrator account**, for AirPods controls | Reading the live system log to take media controls back, match single squeezes, catch a mute press and time the start chime | **Users & Groups**. See [On a standard account](#on-a-standard-account). |
+| **Input Monitoring**, optional | Reading the button of a [DJI Mic](#dji-mic-button) from its USB receiver. DiveKey opens only the receiver, never a keyboard. | macOS asks when you turn on **Controls → DJI Mic button**. To change it later, **Privacy & Security → Input Monitoring**. |
 | **Motion & Fitness**, optional | **Double nod to stop** reads AirPods motion during voice or a dry run | macOS asks the first time. To change it later, **Privacy & Security → Motion & Fitness**. |
 | **Login Items**, optional | **Settings → Open DiveKey at login** | **General → Login Items & Extensions**. DiveKey opens this page if macOS wants your approval. |
 
-DiveKey never asks for the microphone, screen recording, input monitoring, Bluetooth, automation or notifications. Its keyboard shortcuts use the standard macOS hot key service, which needs no permission. Skydive hears you and sees the screen through ChatGPT's own permissions, which ChatGPT asks for during its setup. DiveKey can't grant or check those. If Skydive can't hear you, look in **Privacy & Security → Microphone** for ChatGPT, not DiveKey.
+DiveKey never asks for the microphone, screen recording, Bluetooth, automation or notifications, and asks for Input Monitoring only if you turn on **DJI Mic button**. Its keyboard shortcuts use the standard macOS hot key service, which needs no permission. Skydive hears you and sees the screen through ChatGPT's own permissions, which ChatGPT asks for during its setup. DiveKey can't grant or check those. If Skydive can't hear you, look in **Privacy & Security → Microphone** for ChatGPT, not DiveKey.
 
 ### Turn on Accessibility
 
@@ -47,7 +48,7 @@ AirPods controls read the live system log, and macOS lets only administrators re
 
 ## The window
 
-- **Controls** has the **AirPods controls** switch, the squeeze **Gesture**, what a squeeze starts, a hint that names what DiveKey is waiting for and the keyboard shortcuts. Device changes refresh the open window without idle polling.
+- **Controls** has the **AirPods controls** switch, the squeeze **Gesture**, what a squeeze starts, a hint that names what DiveKey is waiting for, the [DJI Mic button](#dji-mic-button) switch and the keyboard shortcuts. Device changes refresh the open window without idle polling.
 - **Settings** (⌘,) holds **Lower other audio while talking** and its strength, **Use the Mac’s microphone**, **Turn controls back on when AirPods return**, **Ask to turn on controls when AirPods connect**, **Play sounds** with **Preview**, the keyboard shortcuts, the [optional task limit](#why-voice-and-task-controls-are-separate), **Open DiveKey at login** and **Show status beside Skydive’s panel**.
 - **Diagnostics** lists Accessibility, the last Skydive check, the sound output and microphone, the AirPods controls and the last action. **Check Skydive**, **Event log…** and **Test voice (2 s)** sit below. **Advanced** holds **Dry run**, **AirPods controls without auto-reclaim** with **Restart player**, **Double nod to stop (experimental)**, **Measure CPU and memory** and **Quit DiveKey**.
 - Status and Stop stay in place on every page. **Stop unconfirmed** means to use **Session → Stop Voice** in Skydive, then **Retry Stop** in DiveKey. If Skydive starts listening independently, DiveKey can warn you and offers an explicit Stop Voice button. It never takes over that session automatically.
@@ -60,6 +61,7 @@ AirPods controls read the live system log, and macOS lets only administrators re
 | Squeeze starts | Skydive voice | Yes |
 | Send when dictation stops | On | Yes |
 | AirPods controls | Off | Yes, and they [come back](#sleep-lock-and-restarts) after sleep, lock or a restart |
+| DJI Mic button | Off | Yes |
 | Lower other audio while talking | On, Medium | Yes |
 | Turn controls back on when AirPods return | On | Yes |
 | Ask to turn on controls when AirPods connect | On | Yes |
@@ -76,7 +78,7 @@ AirPods controls work with any Bluetooth headphones. With other headphones, read
 
 In the menu bar, look for the **D with three sound bars**. An outline means AirPods controls are off. A filled D means they're on. During confirmed live voice the icon changes to a red microphone. An amber warning triangle signals uncertain status. A red triangle means to check Skydive for an unconfirmed stop or voice outside DiveKey. A closed Skydive is not a warning. The window shows **Skydive closed**, and Start Voice opens it. AirPods controls need Skydive open before you turn them on.
 
-<a id="status-beside-skydive"></a>**If the menu bar icon is hidden**, for example behind the notch on a 13-inch MacBook Air, look beside Skydive’s floating panel. A small round **D** sits next to it and shows the same status in color: green and filled when AirPods controls are on, yellow outline while they're paused or waiting for your AirPods, gray outline when they're off, blue while voice starts or during a dry run, a red microphone during live voice and an amber or red triangle when something needs a look. Point at it for the full status. Click it to open DiveKey. It follows the panel and hides when Skydive or its panel is closed. With **Squeeze starts → Dictation in the app in front**, the badge shows where a squeeze goes: while Claude or ChatGPT is in front, and for as long as DiveKey dictates into one of them, it sits just outside the lower right edge of that app’s window, or inside the corner when the window fills the screen. Otherwise it stays beside Skydive’s panel. Turn it off in **Settings → Show status beside Skydive’s panel**. You can also hold **⌘** and drag the menu bar **D** to the right, next to Control Center, where icons are hidden last.
+<a id="status-beside-skydive"></a>**If the menu bar icon is hidden**, for example behind the notch on a 13-inch MacBook Air, look beside Skydive’s floating panel. A small round **D** sits next to it and shows the same status in color: green and filled when AirPods controls or the DJI Mic button are on, yellow outline while they're paused or waiting for your AirPods, gray outline when they're off, blue while voice starts or during a dry run, a red microphone during live voice and an amber or red triangle when something needs a look. Point at it for the full status. Click it to open DiveKey. It follows the panel and hides when Skydive or its panel is closed. With **Squeeze starts → Dictation in the app in front**, the badge shows where a squeeze goes: while Claude or ChatGPT is in front, and for as long as DiveKey dictates into one of them, it sits just outside the lower right edge of that app’s window, or inside the corner when the window fills the screen. Otherwise it stays beside Skydive’s panel. Turn it off in **Settings → Show status beside Skydive’s panel**. You can also hold **⌘** and drag the menu bar **D** to the right, next to Control Center, where icons are hidden last.
 
 | Gesture | Start | Stop |
 | --- | --- | --- |
@@ -181,6 +183,25 @@ Without AirPods controls, use the displayed hold-to-talk shortcut (usually **Con
 
 Single squeeze is the default. A Pause or Play/Pause without a matching Bluetooth command cannot start a session. Play alone never starts voice. Double squeeze is ignored in toggle mode. Wait one second after stopping before starting again. If a deliberate squeeze is ignored, open **Diagnostics → Event log…**. “No matching Bluetooth squeeze” means DiveKey could not verify the command. Turn off AirPods controls and switch to double squeeze if this persists.
 
+<a id="dji-mic-button"></a>
+## The button on a DJI Mic
+
+**This is experimental and hasn’t been tested on hardware yet.** A DJI Mic Mini or Mic Mini 2 clipped to your shirt can stand in for the AirPods squeeze.
+
+1. Pair the mic with its USB-C receiver, plug the receiver into the Mac and check that the mic’s light is green.
+2. Turn on **Controls → DJI Mic button** and allow DiveKey under **Privacy & Security → Input Monitoring**.
+3. Press the linking button on the mic once, wait for the rising chime and speak. Press once more to stop.
+
+A press starts what **Squeeze starts** names: Skydive voice, or dictation when Claude or ChatGPT is in front, which **Send when dictation stops** then sends. For that session DiveKey makes the DJI receiver the Mac’s default input and gives the previous one back afterwards, whatever **Use the Mac’s microphone** says. AirPods aren’t needed. If they’re connected, they stay in media audio, and a squeeze and the button can each stop what the other started.
+
+- **Press once, not twice.** Two quick presses switch the mic between its receiver and Bluetooth, and holding the button for two seconds starts pairing. DiveKey counts a burst as one press and ignores a long one, but it can’t stop the mic from switching. If the light turns blue, double-press to return to the receiver.
+- **Over Bluetooth alone it doesn’t work.** A mic paired straight to the Mac, without the receiver, doesn’t send its button as a key.
+- **The button no longer changes the volume.** The receiver reports a press as a volume key. While the switch is on, DiveKey takes that key over from the receiver. The volume keys on your keyboard aren’t affected. If another app already holds the receiver’s button, DiveKey says so.
+- **Unplugging the receiver stops voice** that the button started, so the Mac doesn’t go on listening through another microphone. Dictation stops without sending.
+- Presses are ignored while the Mac or its display sleeps or the screen is locked.
+
+The receiver’s USB numbers and button reports were first documented by other open-source projects, including [mic2codex](https://github.com/taylor-xy0827/mic2codex), [MicFlow](https://github.com/Lucas-learner/MicFlow) and [dji-vibe-mic](https://github.com/Misakago/dji-vibe-mic). DiveKey shares no code with them and has no affiliation with DJI.
+
 ## Tested devices
 
 DiveKey works with AirPods and other Bluetooth headphones with a play/pause button. It listens for the standard play/pause and next-track commands that headphones send to the Mac, so other models should work too. Only one pair has been tested so far.
@@ -228,6 +249,8 @@ DiveKey has no microphone permission request, audio input stream, telemetry or s
 **Dictation in the app in front** sends one press of the app's dictation shortcut to that app's process only, never to whatever else is in front. To find the shortcut, DiveKey reads that one setting from the app's settings file at each squeeze and ignores the rest of the file. To tell whether the app is recording, DiveKey reads Core Audio's activity flags for the app and its helper processes, never audio. The app records and transcribes under its own microphone permission and terms.
 
 With **Send when dictation stops** on, DiveKey also presses Return once after a squeeze stop, sent to the dictating app's process only, like the shortcut. It decides when from the same microphone flags and never reads the message box.
+
+**DJI Mic button** listens only while its switch is on. It opens the volume control interface of a DJI microphone receiver, matched by its USB numbers, and nothing else: no keyboard and no audio. It uses the time and direction of each press and keeps no record beyond the event list.
 
 **Lower other audio** uses the undocumented Core Audio function `AudioDeviceDuck` if available. Over 0.2 seconds, DiveKey requests a gain of about 0.707 for Light (−3 dB), 0.5 for Medium (−6 dB) or 0.25 for Strong (−12 dB). The actual reduction can vary by audio route. DiveKey uses the same strength when media audio returns after a call and restores audio in 24 equal dB steps, ending with a release on the original output. A new session can take over an unfinished fade. Turning off the controls, output loss, errors and quitting bypass the scheduled steps and request release immediately. It never writes the system or player volume, reads playback samples or selects a particular app. Support may change between macOS versions. See [Chromium’s declaration and release call](https://chromium.googlesource.com/chromium/src/+/lkgr/media/audio/apple/audio_low_latency_input.cc#51) and [MrAutoDuck’s explanation of client-specific gain](https://github.com/Sanforing/MrAutoDuck/blob/main/Sources/MrAutoDuck/Audio/SystemDuck.swift).
 

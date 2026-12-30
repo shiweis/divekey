@@ -26,6 +26,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let prompt = AirPodsPrompt()
     private var connections: AirPodsConnections?
     let floating = FloatingStatus()
+    private let receiver = DJIReceiver()
+    private var micAccessWatch = 0
     private var updateReminder: NSTitlebarAccessoryViewController?
     private var previewID = 0
     var measuring = false
@@ -89,6 +91,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         c.onExit = { [weak self] in if self?.pendingQuit == true { self?.finishQuit() } }
         c.handsFreeChoiceChanged = { [weak self] on in self?.prefs.set(on, forKey: "keepHandsFree") }
         c.setup()
+        receiver.onEvent = { [weak self] line in self?.c.record(line) }
+        receiver.onChange = { [weak self] in self?.render() }
+        receiver.onPress = { [weak self] in self?.c.micButton() }
+        receiver.onUnplug = { [weak self] in self?.c.micReceiverLost() }
+        if prefs.bool(forKey: "djiMicButton") { receiver.start() }
         updates.busy = { [weak self] in self?.c.hasSession == true }
         updates.onReminder = { [weak self] version in self?.showUpdateReminder(version) }
         updates.onPresent = {
@@ -232,6 +239,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func windowDidBecomeKey(_ n:Notification) {
         confirmInUse()
         refreshLogin()
+        // Pick up a permission granted, or a receiver freed, meanwhile.
+        if receiver.state == .needsPermission || receiver.state == .busy { receiver.start() }
         refresh()
         if !c.hasSession && c.trusted { c.check() }
     }
@@ -315,6 +324,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     func render() {
         guard panel.contentView === ui else { return }
+        ui.micState = receiver.state
         ui.render(c, item: item)
         // The badge sits where a squeeze goes. A dry run never dictates.
         floating.followsApps = c.squeezeTarget == .activeApp && !c.testOnly
@@ -359,6 +369,41 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         prefs.set(c.sendDictation, forKey: "sendDictation")
         c.record("Send when dictation stops · " + (c.sendDictation ? "on" : "off"))
         render()
+    }
+    // MARK: The button on a DJI Mic
+
+    @objc func setMicButton() {
+        let on = ui.micButton.state == .on
+        prefs.set(on, forKey: "djiMicButton")
+        guard on else {
+            micAccessWatch += 1
+            receiver.stop()
+            c.micReceiverLost() // Its button can't stop what it started now.
+            render()
+            return
+        }
+        receiver.start()
+        if receiver.state == .needsPermission { allowMicButton() }
+        render()
+    }
+    /// Asks for Input Monitoring. macOS shows its own request only once, so
+    /// open the right page too, as for Accessibility.
+    @objc func allowMicButton() {
+        DJIReceiver.requestAccess()
+        if !DJIReceiver.allowed,
+           let page = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") {
+            NSWorkspace.shared.open(page)
+        }
+        micAccessWatch += 1
+        watchMicAccess(micAccessWatch, left: 120)
+    }
+    /// Notice the grant, once a second for two minutes at most.
+    private func watchMicAccess(_ id: Int, left: Int) {
+        guard id == micAccessWatch, left > 0, receiver.state == .needsPermission else { return }
+        if DJIReceiver.allowed { receiver.start(); return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            self?.watchMicAccess(id, left: left - 1)
+        }
     }
     @objc func sounds() { prefs.set(ui.sound.state == .off,forKey:"silent"); render() }
     @objc func setFloatingStatus() {
@@ -599,6 +644,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationWillTerminate(_ note:Notification) {
         stopDeviceUpdates?()
         connections = nil
+        receiver.stop()
         prompt.close()
         c.finishInput()
         c.restoreAudio()

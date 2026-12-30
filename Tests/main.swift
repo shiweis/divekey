@@ -1119,4 +1119,42 @@ test("ChatGPT sends on Return while dictating, Claude half a second after its mi
     expect(claude.observe(recording: false, at: 1) == .wait && claude.observe(recording: false, at: 1.5) == .send)
     expect(DictationSend.returnStopLimit < DictationSend.micLimit)
 }
+test("one press of the DJI Mic button counts once, when it comes back up") {
+    var button = MicButton()
+    let up = MicButton.volumeUp, low = MicButton.volumeDown
+    expect(button.report(up, down: true, at: 10) == .none && button.report(up, down: true, at: 10.05) == .none)
+    expect(button.report(up, down: false, at: 10.11) == .press)
+    expect(button.report(up, down: false, at: 10.2) == .none) // A release without a press.
+    // Both volume directions in one press are the same button.
+    expect(button.report(low, down: true, at: 20) == .none && button.report(up, down: true, at: 20.01) == .none)
+    expect(button.report(low, down: false, at: 20.1) == .none && button.report(up, down: false, at: 20.12) == .press)
+    expect(button.report(low, down: true, at: 30) == .none && button.report(low, down: false, at: 30.1) == .press)
+    // Mute and other controls are not the button.
+    expect(button.report(0xE2, down: true, at: 40) == .none && button.report(0xE2, down: false, at: 40.1) == .none)
+}
+test("holding the DJI Mic button to pair, or double-pressing it to switch modes, isn't a command") {
+    var button = MicButton()
+    let up = MicButton.volumeUp
+    func press(_ start: Double, _ length: Double = 0.1) -> MicButton.Event {
+        expect(button.report(up, down: true, at: start) == .none)
+        return button.report(up, down: false, at: start + length)
+    }
+    expect(press(10, 2) == .held)
+    expect(press(20) == .press && press(20.3) == .burst && press(20.7) == .burst)
+    expect(press(21.4) == .press)
+    // The receiver left with the button down. The next press is a new one.
+    expect(button.report(up, down: true, at: 30) == .none)
+    button.reset()
+    expect(button.report(up, down: false, at: 30.1) == .none && press(31) == .press)
+}
+test("only a DJI receiver's USB input counts as the DJI mic") {
+    expect(MicButton.isReceiver(name: "Wireless Mic Rx", model: "Wireless Mic Rx:2CA3:4011"))
+    expect(MicButton.isReceiver(name: "Anything", model: "A:B:2ca3:4115"))
+    // Another DJI product, and another maker's microphone with the same name.
+    expect(!MicButton.isReceiver(name: "DJI Mic", model: "Osmo:2CA3:0020"))
+    expect(!MicButton.isReceiver(name: "Wireless Mic Rx", model: "Wireless Mic Rx:1234:4011"))
+    // A model without USB numbers falls back to the name.
+    expect(MicButton.isReceiver(name: "Wireless Mic Rx", model: "") && MicButton.isReceiver(name: "DJI MIC MINI", model: "x"))
+    expect(!MicButton.isReceiver(name: "MacBook Air Microphone", model: "") && !MicButton.isReceiver(name: "", model: ""))
+}
 print("\(passed) tests passed")
