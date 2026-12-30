@@ -554,14 +554,15 @@ final class Controller {
         }
     }
 
-    /// The receiver was unplugged. macOS falls back to another microphone, so
-    /// stop what the mic's button started instead of listening through that.
-    func micReceiverLost() {
+    /// The receiver was unplugged, or its button turned off. Unplugged, macOS
+    /// falls back to another microphone, so stop what the mic's button started
+    /// instead of listening through that. Turned off, the button can't stop it.
+    func micReceiverLost(turnedOff: Bool = false) {
         guard startedByMicButton else { return }
-        let via = "DJI receiver unplugged"
+        let via = turnedOff ? "DJI Mic button turned off" : "DJI receiver unplugged"
         if dictating {
             stopDictation(via)
-            info = "Stopped without sending: the DJI receiver was unplugged."
+            info = "Stopped without sending: " + (turnedOff ? "the DJI Mic button was turned off." : "the DJI receiver was unplugged.")
             update()
         } else if hasSession {
             stop(via)

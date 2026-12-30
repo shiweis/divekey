@@ -378,7 +378,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard on else {
             micAccessWatch += 1
             receiver.stop()
-            c.micReceiverLost() // Its button can't stop what it started now.
+            c.micReceiverLost(turnedOff: true)
             render()
             return
         }

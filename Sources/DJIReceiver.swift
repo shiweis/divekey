@@ -120,9 +120,11 @@ final class DJIReceiver {
         let ticks = IOHIDValueGetTimeStamp(value)
         let time = ticks == 0 ? ProcessInfo.processInfo.systemUptime : Double(AudioConvertHostTimeToNanos(ticks)) / 1e9
         switch button.report(IOHIDElementGetUsage(element), down: IOHIDValueGetIntegerValue(value) != 0, at: time) {
-        case .press: onPress?()
-        case .held: onEvent?("DJI Mic button · ignored · held")
-        case .burst: onEvent?("DJI Mic button · ignored · too soon after the last press")
+        case .press:
+            onEvent?("DJI Mic button · " + button.timing)
+            onPress?()
+        case .held: onEvent?("DJI Mic button · ignored · held · " + button.timing)
+        case .burst: onEvent?("DJI Mic button · ignored · too soon · " + button.timing)
         case .none: break
         }
     }

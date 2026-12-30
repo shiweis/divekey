@@ -1140,7 +1140,9 @@ test("holding the DJI Mic button to pair, or double-pressing it to switch modes,
         return button.report(up, down: false, at: start + length)
     }
     expect(press(10, 2) == .held)
+    expect(button.timing == "down 2.00 s")
     expect(press(20) == .press && press(20.3) == .burst && press(20.7) == .burst)
+    expect(button.timing == "down 0.10 s, 0.30 s after the last")
     expect(press(21.4) == .press)
     // The receiver left with the button down. The next press is a new one.
     expect(button.report(up, down: true, at: 30) == .none)

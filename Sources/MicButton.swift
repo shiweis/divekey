@@ -24,6 +24,10 @@ struct MicButton {
     private var down = Set<UInt32>()
     private var began: Double?
     private var last = -Double.infinity
+    /// The last press for the event log, which is how to see what a double or
+    /// a long press really sends: how long it was down, and the time since the
+    /// one before.
+    private(set) var timing = ""
 
     /// One HID report. A press counts when the button comes back up.
     mutating func report(_ usage: UInt32, down isDown: Bool, at time: Double) -> Event {
@@ -37,6 +41,8 @@ struct MicButton {
         began = nil
         let sinceLast = start - last
         last = time
+        timing = String(format: "down %.2f s", time - start)
+            + (sinceLast < 10 ? String(format: ", %.2f s after the last", sinceLast) : "")
         guard time - start <= Self.longestPress else { return .held }
         return sinceLast < Self.burst ? .burst : .press
     }
