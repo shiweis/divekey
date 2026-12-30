@@ -3206,7 +3206,8 @@ do {
         c.squeezeTarget = .activeApp
         c.sendDictation = true
         ActiveApp.front = claudeFront
-        ActiveApp.onPress = { expect(mic.defaultInputUID == "dji" || !c.dictating) }
+        // A squeeze later in this scenario dictates from the AirPods as usual.
+        ActiveApp.onPress = { expect(mic.defaultInputUID == "dji" || !c.dictating || !c.startedByMicButton) }
         c.micButton()
         DispatchQueue.advance(0.1)
         expect(c.dictating && ActiveApp.presses == ["⌘D 42"] && mic.writes == ["dji"])
