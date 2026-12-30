@@ -58,8 +58,10 @@ final class DJIReceiver {
             [kIOHIDVendorIDKey: MicButton.vendor, kIOHIDProductIDKey: product,
              kIOHIDDeviceUsagePageKey: MicButton.usagePage, kIOHIDDeviceUsageKey: 1]
         } as CFArray)
-        IOHIDManagerSetInputValueMatchingMultiple(manager, [MicButton.volumeUp, MicButton.volumeDown].map { usage in
-            [kIOHIDElementUsagePageKey: MicButton.usagePage, kIOHIDElementUsageKey: Int(usage)]
+        // Media and telephony controls. Only the volume pair is the button; the
+        // log names any other, to see whether another button on the mic sends one.
+        IOHIDManagerSetInputValueMatchingMultiple(manager, [MicButton.usagePage, kHIDPage_Telephony].map {
+            [kIOHIDElementUsagePageKey: $0]
         } as CFArray)
         let context = Unmanaged.passUnretained(self).toOpaque()
         IOHIDManagerRegisterDeviceMatchingCallback(manager, { context, _, _, device in
@@ -118,10 +120,15 @@ final class DJIReceiver {
     private func received(_ value: IOHIDValue) {
         guard manager != nil else { return }
         let element = IOHIDValueGetElement(value)
-        guard IOHIDElementGetUsagePage(element) == UInt32(MicButton.usagePage) else { return }
+        let page = IOHIDElementGetUsagePage(element), usage = IOHIDElementGetUsage(element)
+        let isDown = IOHIDValueGetIntegerValue(value) != 0
+        guard page == UInt32(MicButton.usagePage), MicButton.usages.contains(usage) else {
+            if isDown { onEvent?(String(format: "DJI Mic · other control %02X/%02X", page, usage)) }
+            return
+        }
         let ticks = IOHIDValueGetTimeStamp(value)
         let time = ticks == 0 ? ProcessInfo.processInfo.systemUptime : Double(AudioConvertHostTimeToNanos(ticks)) / 1e9
-        switch button.report(IOHIDElementGetUsage(element), down: IOHIDValueGetIntegerValue(value) != 0, at: time) {
+        switch button.report(usage, down: isDown, at: time) {
         case .press:
             onEvent?("DJI Mic button · " + button.timing)
             onPress?()

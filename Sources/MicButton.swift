@@ -12,6 +12,7 @@ struct MicButton {
     static let usagePage = 0x0C
     static let volumeUp: UInt32 = 0xE9
     static let volumeDown: UInt32 = 0xEA
+    static let usages: Set<UInt32> = [volumeUp, volumeDown]
 
     /// Holding the button for two seconds starts pairing, so a long press
     /// isn't a command.
@@ -32,7 +33,7 @@ struct MicButton {
 
     /// One HID report. A press counts when the button comes back up.
     mutating func report(_ usage: UInt32, down isDown: Bool, at time: Double) -> Event {
-        guard usage == Self.volumeUp || usage == Self.volumeDown else { return .none }
+        guard Self.usages.contains(usage) else { return .none }
         if isDown {
             if down.isEmpty { began = time }
             down.insert(usage)
