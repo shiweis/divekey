@@ -31,7 +31,8 @@ final class Dashboard: NSView {
     private let targetHint = Dashboard.text("", .caption, width: inner, lines: 4)
     private let guidance = Dashboard.text("", .caption, width: inner, lines: 3, reserve: 2)
     let micButton = NSSwitch()
-    private let micButtonHint = Dashboard.text("", .caption, width: inner - 60, lines: 3)
+    // Leaves the switch its full width and a gap, so it lines up with the one above.
+    private let micButtonHint = Dashboard.text("", .caption, width: inner - 72, lines: 3)
     private var micAccess: NSButton!
     /// What the DJI receiver reports. The app sets it before each render.
     var micState = DJIReceiver.State.off
